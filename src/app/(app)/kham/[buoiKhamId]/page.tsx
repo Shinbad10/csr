@@ -1201,6 +1201,8 @@ export default function ExamPage() {
     if (!on("chanDoan") && on("loaiBenhLy") && f.loaiBenhLy.includes("Khác") && !f.loaiBenhLyKhac.trim()) { addToast({ type: "error", message: "Vui lòng ghi rõ Loại bệnh lý khác." }); return; }
     if (on("huongXuTri") && f.huongXuTri === "Điều trị khác" && !f.huongXuTriKhac.trim()) { addToast({ type: "error", message: "Vui lòng ghi rõ nội dung Điều trị khác." }); return; }
     if (f.nhom === "A" && !f.sdt.trim()) { addToast({ type: "error", message: "Vui lòng nhập số điện thoại khi chọn Đồng ý điều trị." }); return; }
+    // Bác sĩ khám bắt buộc: thiếu thì báo cáo thống kê theo bác sĩ bị trống
+    { const ds = parseDoctorList(buoiKham?.bacSiKham); if (on("bacSiChiDinh") && !(f.bacSiChiDinh.trim() || (ds.length === 1 ? ds[0] : "") || selected.bacSiChiDinh)) { addToast({ type: "error", message: "Vui lòng chọn Bác sĩ khám / cho chỉ định." }); return; } }
 
     if (on("thiLuc")) {
       for (const [mat, tru, truc] of [["Mắt phải", f.truMP, f.trucMP], ["Mắt trái", f.truMT, f.trucMT]] as const) {
@@ -1280,6 +1282,10 @@ export default function ExamPage() {
     const teamDocs = parseDoctorList(buoiKham?.bacSiKham);
     const defaultDoc = teamDocs.length === 1 ? teamDocs[0] : null;
 
+    if (isFieldOn(cfg, "bacSiChiDinh") && !(f.bacSiChiDinh.trim() || defaultDoc || selected.bacSiChiDinh)) {
+      addToast({ type: "error", message: "Vui lòng chọn Bác sĩ khám / cho chỉ định trước khi lưu KQ ổn." });
+      return;
+    }
     const normalPayload: Record<string, unknown> = {
       thiLucMP: "20/20",
       thiLucMT: "20/20",
@@ -1335,7 +1341,7 @@ export default function ExamPage() {
     } finally {
       setSaving(false);
     }
-  }, [selected, buoiKham, f, session, patients, addToast, fetchPatients, pick]);
+  }, [selected, buoiKham, f, cfg, session, patients, addToast, fetchPatients, pick]);
 
   const handleBatchCompletePending = useCallback(async () => {
     if (!buoiKham) return;
@@ -2528,8 +2534,9 @@ export default function ExamPage() {
                     {isFieldOn(cfg, "bacSiChiDinh") && (
                       <div className="pt-3 border-t border-[var(--line-soft)]">
                         <label className={labelCls}>
-                          Bác sĩ khám / cho chỉ định {parseDoctorList(buoiKham?.bacSiKham).length > 1 && !f.bacSiChiDinh && (
-                            <span className="text-[var(--rose)]">* (Chọn bác sĩ khám ca này)</span>
+                          Bác sĩ khám / cho chỉ định <span className="text-[var(--rose)]">*</span>
+                          {parseDoctorList(buoiKham?.bacSiKham).length !== 1 && !f.bacSiChiDinh && (
+                            <span className="font-normal text-[var(--rose)]"> · chọn bác sĩ khám ca này</span>
                           )}
                         </label>
                         {parseDoctorList(buoiKham?.bacSiKham).length > 0 ? (

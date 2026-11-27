@@ -194,6 +194,7 @@ function BuoiKhamRowActions({
   canDelete,
   onDelete,
   onToggleKhoa,
+  onCapNhatBacSi,
 }: {
   b: BuoiKham;
   canManage: boolean;
@@ -213,6 +214,8 @@ function BuoiKhamRowActions({
   onDelete?: (b: BuoiKham) => void;
   /** Quản trị viên: mở khoá / khoá lại đợt đã qua ngày */
   onToggleKhoa?: (b: BuoiKham) => void;
+  /** Cập nhật bác sĩ khám của các ca đã khám theo bác sĩ phụ trách của đoàn */
+  onCapNhatBacSi?: (b: BuoiKham) => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -341,6 +344,16 @@ function BuoiKhamRowActions({
             {canManage && (
               <>
                 <div className="my-1 border-t border-[var(--line-soft)]" />
+                {onCapNhatBacSi && (
+                  <MenuItem
+                    icon={UserCheck}
+                    tone="navy"
+                    label="Cập nhật BS khám theo đoàn"
+                    hint={parseDoctorList(b.bacSiKham).length ? `Ca đã khám sai/trống bác sĩ → ${parseDoctorList(b.bacSiKham)[0]}` : "Đợt chưa chọn bác sĩ phụ trách"}
+                    disabled={!parseDoctorList(b.bacSiKham).length || (dotBiKhoa(b) && !canDelete)}
+                    onClick={pick(() => onCapNhatBacSi(b))}
+                  />
+                )}
                 {!isEnded && <MenuItem icon={CheckCheck} tone="amber" label="Kết thúc đợt khám" onClick={pick(() => onComplete(b))} />}
                 {dotBiKhoa(b) && !canDelete ? (
                   <MenuItem icon={Pencil} label="Chỉnh sửa đợt khám" hint="Đã qua ngày & đang khoá — nhờ Quản trị viên mở khoá" disabled onClick={() => {}} />
@@ -964,6 +977,35 @@ export default function BuoiKhamPage() {
     [confirm, addToast]
   );
 
+  /** Cập nhật "Bác sĩ khám" của các ca đã khám theo bác sĩ phụ trách đoàn (xem trước số ca rồi xác nhận) */
+  const capNhatBacSi = useCallback(
+    async (b: BuoiKham) => {
+      try {
+        const xem = await fetch(`/api/csr/buoikham/${b.id}/cap-nhat-bac-si`);
+        const d = await xem.json().catch(() => null);
+        if (!xem.ok) { addToast({ type: "error", message: d?.error || `Lỗi HTTP ${xem.status}` }); return; }
+        if (!d?.bacSiMoi) { addToast({ type: "error", message: "Đợt khám chưa có bác sĩ phụ trách — vào Chỉnh sửa đợt khám để chọn." }); return; }
+        if (!d.soCa) { addToast({ type: "success", message: `Tất cả ca đã khám đều đúng bác sĩ của đoàn (${d.doan.join(", ")}).` }); return; }
+        const nhieuBs = d.doan.length > 1;
+        const ok = await confirm({
+          title: "Cập nhật bác sĩ khám?",
+          message: `${d.soCa} ca đã khám trong đợt ${fmtBuoiKhamName(b)} ${nhieuBs ? "chưa có bác sĩ hoặc bác sĩ không thuộc đoàn" : "đang để bác sĩ khác hoặc trống"}${d.soTrong ? ` (${d.soTrong} ca trống)` : ""} sẽ được cập nhật thành ${d.bacSiMoi}.`,
+          note: nhieuBs ? `Đoàn có ${d.doan.length} bác sĩ (${d.doan.join(", ")}): ca đã chọn đúng một bác sĩ trong đoàn được giữ nguyên.` : "Ca chưa khám không bị thay đổi.",
+          confirmLabel: `Cập nhật ${d.soCa} ca`,
+          cancelLabel: "Huỷ",
+        });
+        if (!ok) return;
+        const res = await fetch(`/api/csr/buoikham/${b.id}/cap-nhat-bac-si`, { method: "POST" });
+        const r = await res.json().catch(() => null);
+        if (!res.ok) { addToast({ type: "error", message: r?.error || `Lỗi HTTP ${res.status}` }); return; }
+        addToast({ type: "success", message: `Đã cập nhật bác sĩ khám ${r.updatedCount} ca → ${r.bacSiMoi}` });
+      } catch {
+        addToast({ type: "error", message: "Mất kết nối máy chủ" });
+      }
+    },
+    [confirm, addToast]
+  );
+
   /** Quản trị viên mở khoá / khoá lại đợt đã qua ngày */
   const toggleKhoa = useCallback(
     async (b: BuoiKham) => {
@@ -1180,6 +1222,7 @@ export default function BuoiKhamPage() {
             canDelete={canDelete}
             onDelete={deleteBuoiKham}
             onToggleKhoa={toggleKhoa}
+            onCapNhatBacSi={capNhatBacSi}
           />
         ),
       },
@@ -1427,6 +1470,7 @@ export default function BuoiKhamPage() {
                               canDelete={canDelete}
                               onDelete={deleteBuoiKham}
                               onToggleKhoa={toggleKhoa}
+                              onCapNhatBacSi={capNhatBacSi}
                             />
                           </div>
                         </div>
