@@ -213,6 +213,8 @@ export async function POST(request: Request) {
     const { coSoId, ngayKham, xa, diaDiem, bacSiKham, ghiChu } = await request.json();
     if (!coSoId || !ngayKham || !xa || !diaDiem)
       return NextResponse.json({ error: "Thiếu thông tin bắt buộc (cơ sở, ngày, xã, địa điểm)" }, { status: 400 });
+    if (!String(bacSiKham || "").split(/[,;\n]+/).some((x: string) => x.trim()))
+      return NextResponse.json({ error: "Vui lòng chọn ít nhất một bác sĩ khám cho đợt" }, { status: 400 });
     if (!canAccessCoSo(session, coSoId))
       return NextResponse.json({ error: "Bạn chỉ được tạo đợt khám cho cơ sở của mình" }, { status: 403 });
 

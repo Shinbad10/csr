@@ -5,7 +5,7 @@ import { getPrisma } from "@/lib/prisma";
 import { can } from "@/lib/permissions";
 import { audit } from "@/lib/audit";
 import { broadcastEvent } from "@/lib/events";
-import { parseDoctorList } from "@/lib/csr";
+import { parseDoctorList, phaseOf } from "@/lib/csr";
 import { triggerSync } from "@/lib/syncWorker";
 import { dotBiKhoa, duocSuaSauNgayKham, THONG_BAO_KHOA } from "@/lib/khoaSua";
 
@@ -64,6 +64,9 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const { session, data } = r;
   const { bk, doan, canDoi, bacSiMoi } = data;
   if (!bk) return NextResponse.json({ error: "Không tìm thấy đợt khám" }, { status: 404 });
+  // Chỉ cập nhật khi đợt CHƯA kết thúc (hôm nay hoặc sắp diễn ra)
+  if (phaseOf(bk.ngayKham).key === "DaKetThuc")
+    return NextResponse.json({ error: "Đợt khám đã kết thúc — không cập nhật bác sĩ khám hàng loạt được nữa" }, { status: 403 });
   if (dotBiKhoa(bk) && !duocSuaSauNgayKham(session.user.role))
     return NextResponse.json({ error: THONG_BAO_KHOA }, { status: 403 });
   if (!bacSiMoi || doan.length === 0)

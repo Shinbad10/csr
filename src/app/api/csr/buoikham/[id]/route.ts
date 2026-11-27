@@ -64,6 +64,7 @@ export async function PATCH(
     if (ngayKham !== undefined) updateData.ngayKham = new Date(ngayKham);
     if (bacSiKham !== undefined) {
       const trimmed = bacSiKham?.trim() || null;
+      if (!trimmed) return NextResponse.json({ error: "Vui lòng chọn ít nhất một bác sĩ khám cho đợt" }, { status: 400 });
       updateData.bacSiKham = trimmed;
 
       if (trimmed) {

@@ -344,7 +344,7 @@ function BuoiKhamRowActions({
             {canManage && (
               <>
                 <div className="my-1 border-t border-[var(--line-soft)]" />
-                {onCapNhatBacSi && (
+                {onCapNhatBacSi && !isEnded && (
                   <MenuItem
                     icon={UserCheck}
                     tone="navy"
@@ -771,6 +771,7 @@ export default function BuoiKhamPage() {
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editModal) return;
+    if (!parseDoctorList(editBacSiKham).length) { setEditErr("Vui lòng chọn ít nhất một bác sĩ khám cho đợt."); return; }
     setEditSaving(true);
     setEditErr("");
     try {
@@ -822,7 +823,9 @@ export default function BuoiKhamPage() {
   }, [load]);
 
   const create = async (e: React.FormEvent) => {
-    e.preventDefault(); setErr(""); setSaving(true);
+    e.preventDefault(); setErr("");
+    if (!parseDoctorList(bacSiKham).length) { setErr("Vui lòng chọn ít nhất một bác sĩ khám cho đợt."); return; }
+    setSaving(true);
     try {
       const res = await fetch("/api/csr/buoikham", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -1546,7 +1549,7 @@ export default function BuoiKhamPage() {
             <input value={diaDiem} onChange={(e) => setDiaDiem(e.target.value)} required className="input-field h-10" placeholder="VD: Trạm y tế / UBND xã…" />
           </Field>
 
-          <Field label="Bác sĩ khám / chỉ định" hint="Chọn 1 hoặc nhiều bác sĩ tham gia đoàn">
+          <Field label="Bác sĩ khám / chỉ định" required hint="Chọn 1 hoặc nhiều bác sĩ tham gia đoàn">
             <DoctorMultiSelect
               value={bacSiKham}
               onChange={setBacSiKham}
@@ -1600,7 +1603,7 @@ export default function BuoiKhamPage() {
             <input value={editDiaDiem} onChange={(e) => setEditDiaDiem(e.target.value)} required className="input-field h-10" placeholder="VD: Trạm y tế..." />
           </Field>
 
-          <Field label="Bác sĩ khám / chỉ định" hint="Chọn 1 hoặc nhiều bác sĩ tham gia đoàn">
+          <Field label="Bác sĩ khám / chỉ định" required hint="Chọn 1 hoặc nhiều bác sĩ tham gia đoàn">
             <DoctorMultiSelect
               value={editBacSiKham}
               onChange={setEditBacSiKham}
