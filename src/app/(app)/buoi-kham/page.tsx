@@ -341,7 +341,7 @@ function BuoiKhamRowActions({
             <MenuItem icon={FileSpreadsheet} tone="teal" label="Excel khám sức khỏe" hint="Mẫu 101 cột nộp HIS / cơ quan" disabled={exportingId === b.id} onClick={pick(() => onExport(b, "khamSucKhoe"))} />
             <MenuItem icon={FileSpreadsheet} label="Excel Google Sheet" hint="Mẫu 25 cột danh sách sàng lọc" disabled={exportingId === b.id} onClick={pick(() => onExport(b, "default"))} />
 
-            {canManage && (
+            {(canManage || canClinical) && (
               <>
                 <div className="my-1 border-t border-[var(--line-soft)]" />
                 {onCapNhatBacSi && !isEnded && (
@@ -355,11 +355,12 @@ function BuoiKhamRowActions({
                   />
                 )}
                 {!isEnded && <MenuItem icon={CheckCheck} tone="amber" label="Kết thúc đợt khám" onClick={pick(() => onComplete(b))} />}
-                {dotBiKhoa(b) && !canDelete ? (
+                {/* Tạo / sửa đợt khám: chỉ MKT, IT, Quản lý (tư vấn viên không) */}
+                {canManage && (dotBiKhoa(b) && !canDelete ? (
                   <MenuItem icon={Pencil} label="Chỉnh sửa đợt khám" hint="Đã qua ngày & đang khoá — nhờ Quản trị viên mở khoá" disabled onClick={() => {}} />
                 ) : (
                   <MenuItem icon={Pencil} label="Chỉnh sửa đợt khám" onClick={pick(() => onEdit(b))} />
-                )}
+                ))}
               </>
             )}
 

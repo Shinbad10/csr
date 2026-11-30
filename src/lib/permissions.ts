@@ -31,7 +31,7 @@ const MATRIX: Record<Role, Capability[]> = {
   ],
   TuVanVien: [
     "buoikham.view",
-    "buoikham.manage",
+    // KHÔNG có "buoikham.manage": tư vấn viên không tạo / sửa đợt khám, không sửa toa thuốc mặc định
     "tamsoat.view",
     "hoso.create",
     "hoso.clinical",
