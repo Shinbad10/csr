@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { CalendarRange, ChevronDown, Check, RotateCcw } from "lucide-react";
+import { CalendarRange, ChevronDown, RotateCcw } from "lucide-react";
 import { DateField, usePortalPosition } from "@/components/csr/fields";
 
 export type RangePreset =
@@ -79,17 +79,25 @@ export function resolvePreset(preset: Exclude<RangePreset, "custom">): DateRange
   }
 }
 
-const PRESETS: { key: Exclude<RangePreset, "custom">; label: string; group: "ngay" | "tuan" | "thang" }[] = [
+type NhomPreset = "ngay" | "thang" | "dai";
+const PRESETS: { key: Exclude<RangePreset, "custom">; label: string; group: NhomPreset }[] = [
   { key: "today", label: "Hôm nay", group: "ngay" },
   { key: "yesterday", label: "Hôm qua", group: "ngay" },
   { key: "7days", label: "7 ngày qua", group: "ngay" },
-  { key: "thisWeek", label: "Tuần này", group: "tuan" },
+  { key: "thisWeek", label: "Tuần này", group: "thang" },
   { key: "thisMonth", label: "Tháng này", group: "thang" },
   { key: "lastMonth", label: "Tháng trước", group: "thang" },
-  { key: "thisQuarter", label: "Quý này", group: "thang" },
-  { key: "thisYear", label: "Năm nay", group: "thang" },
-  { key: "all", label: "Tất cả", group: "thang" },
+  { key: "thisQuarter", label: "Quý này", group: "dai" },
+  { key: "thisYear", label: "Năm nay", group: "dai" },
+  { key: "all", label: "Tất cả thời gian", group: "dai" },
 ];
+/** Số ngày trong khoảng (tính cả 2 đầu); thiếu một đầu thì null. */
+const soNgay = (from: string, to: string) => {
+  if (!from || !to) return null;
+  const a = new Date(`${from}T00:00:00`).getTime();
+  const b = new Date(`${to}T00:00:00`).getTime();
+  return Math.round(Math.abs(b - a) / 86400000) + 1;
+};
 
 /** Nhãn hiển thị gọn trên nút. */
 export function rangeLabel(r: DateRange): string {
@@ -121,7 +129,7 @@ export default function DateRangeFilter({
   const [draftTo, setDraftTo] = useState(value.to);
   const ref = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
-  const { ready, style, update } = usePortalPosition(open, ref, 420, 340);
+  const { ready, style, update } = usePortalPosition(open, ref, 560, 360);
 
   const label = useMemo(() => rangeLabel(value), [value]);
 
@@ -212,57 +220,61 @@ export default function DateRangeFilter({
               key="daterange-pop"
               ref={popRef}
               data-portal-popover
-              style={{ ...style, width: 340 }}
-              initial={{ opacity: 0, scale: 0.97, y: 4 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: 4 }}
-              transition={{ duration: 0.13, ease: "easeOut" }}
-              className="overflow-hidden rounded-xl border border-[var(--line-strong)] bg-[var(--surface)] shadow-2xl"
+              style={{ ...style, width: "min(360px, calc(100vw - 16px))" }}
+              initial={{ opacity: 0, y: 4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 4 }}
+              transition={{ duration: 0.12, ease: "easeOut" }}
+              className="overflow-y-auto rounded-[10px] border border-[var(--line-strong)] bg-[var(--surface)] shadow-[var(--shadow-lg)]"
             >
-              <div className="border-b border-[var(--line-soft)] bg-[var(--surface-soft)] px-3 py-2">
-                <span className="text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--mute)]">
-                  Lọc nhanh
-                </span>
+              {/* Lọc nhanh: lưới 3 × 3 — mỗi hàng một nhóm (ngày · tuần/tháng · dài hạn) */}
+              <div className="p-3">
+                <div className="mb-2 text-[12px] font-semibold text-[var(--ink)]">Lọc nhanh</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {PRESETS.map((p) => {
+                    const on = value.preset === p.key;
+                    return (
+                      <button
+                        key={p.key}
+                        type="button"
+                        onClick={() => pick(p.key)}
+                        aria-pressed={on}
+                        className={`h-8 px-2 rounded-[6px] border text-[12px] whitespace-nowrap transition-colors cursor-pointer ${
+                          on
+                            ? "border-[var(--navy)] bg-[var(--navy-50)] text-[var(--navy)] font-semibold"
+                            : "border-[var(--line)] bg-[var(--surface)] text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[var(--surface-soft)]"
+                        }`}
+                      >
+                        {p.key === "all" ? "Toàn thời gian" : p.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="flex flex-wrap gap-1.5 p-3">
-                {PRESETS.map((p) => {
-                  const on = value.preset === p.key;
-                  return (
-                    <button
-                      key={p.key}
-                      type="button"
-                      onClick={() => pick(p.key)}
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition-colors ${
-                        on
-                          ? "border-[var(--navy)] bg-[var(--navy)] text-white"
-                          : "border-[var(--line)] bg-[var(--surface-soft)] text-[var(--ink-soft)] hover:border-[var(--navy)]/40 hover:text-[var(--navy)]"
-                      }`}
-                    >
-                      {on && <Check className="h-3 w-3" strokeWidth={3} />}
-                      {p.label}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="border-t border-[var(--line-soft)] px-3 py-3">
-                <span className="mb-2 block text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--mute)]">
-                  Khoảng tuỳ chọn
-                </span>
+              {/* Khoảng tuỳ chọn */}
+              <div className="border-t border-[var(--line-soft)] p-3">
+                <div className="mb-2 flex items-baseline justify-between gap-2">
+                  <span className="text-[12px] font-semibold text-[var(--ink)]">Khoảng tuỳ chọn</span>
+                  <span className="text-[11.5px] text-[var(--mute)]">
+                    {soNgay(draftFrom, draftTo) ? (
+                      <><b className="font-mono font-semibold text-[var(--ink-soft)] tabular-nums">{soNgay(draftFrom, draftTo)}</b> ngày</>
+                    ) : !draftFrom && !draftTo ? "Toàn thời gian" : "Không giới hạn một đầu"}
+                  </span>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
-                  <label className="block">
-                    <span className="mb-1 block text-[11px] font-semibold text-[var(--ink-soft)]">Từ ngày</span>
+                  <label className="block min-w-0">
+                    <span className="mb-1 block text-[11.5px] text-[var(--mute)]">Từ ngày</span>
                     <DateField value={draftFrom} onChange={setDraftFrom} />
                   </label>
-                  <label className="block">
-                    <span className="mb-1 block text-[11px] font-semibold text-[var(--ink-soft)]">Đến ngày</span>
+                  <label className="block min-w-0">
+                    <span className="mb-1 block text-[11.5px] text-[var(--mute)]">Đến ngày</span>
                     <DateField value={draftTo} onChange={setDraftTo} min={draftFrom || undefined} />
                   </label>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-2 border-t border-[var(--line-soft)] bg-[var(--surface-soft)] px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--line-soft)] bg-[var(--surface-soft)] px-3 py-2">
                 <button
                   type="button"
                   onClick={() => {
@@ -271,23 +283,15 @@ export default function DateRangeFilter({
                     onChange(resolvePreset("all"));
                     setOpen(false);
                   }}
-                  className="inline-flex items-center gap-1 text-[11.5px] font-bold text-[var(--rose)] hover:underline"
+                  className="inline-flex items-center gap-1 h-8 px-1 text-[12px] font-semibold text-[var(--mute)] hover:text-[var(--rose)] cursor-pointer"
                 >
-                  <RotateCcw className="h-3 w-3" /> Đặt lại
+                  <RotateCcw aria-hidden="true" className="h-3 w-3" /> Đặt lại
                 </button>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setOpen(false)}
-                    className="btn btn-secondary h-8 px-3 text-[11.5px] font-bold"
-                  >
+                <div className="flex items-center gap-1.5">
+                  <button type="button" onClick={() => setOpen(false)} className="btn btn-secondary h-8 px-3 rounded-[6px] text-[12px] font-semibold">
                     Huỷ
                   </button>
-                  <button
-                    type="button"
-                    onClick={applyCustom}
-                    className="btn btn-primary h-8 px-3.5 text-[11.5px] font-bold"
-                  >
+                  <button type="button" onClick={applyCustom} className="btn btn-primary h-8 px-3.5 rounded-[6px] text-[12px] font-semibold">
                     Áp dụng
                   </button>
                 </div>

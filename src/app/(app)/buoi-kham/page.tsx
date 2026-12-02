@@ -7,7 +7,7 @@ import { useSession } from "next-auth/react";
 import PageHeader from "@/components/layout/PageHeader";
 import Modal from "@/components/layout/Modal";
 import {
-  Plus, Search, Calendar, CalendarDays, MapPin, Loader2, Check, X,
+  Plus, Search, CalendarDays, MapPin, Loader2, Check, X,
   Stethoscope, Pencil, FolderOpen, Lock, LockOpen, FileSpreadsheet, UserCheck,
   RotateCcw, ChevronDown, Eye, CheckCheck, AlertTriangle, MoreVertical,
   ClipboardList, Clock, RefreshCw, History, Download, Layers, Trash2, Pill
@@ -20,6 +20,7 @@ import { fmtDate, fmtBuoiKhamName, fmtBuoiKhamCode, phaseOf } from "@/lib/csr";
 import { Field, DateField } from "@/components/csr/fields";
 import { DoctorMultiSelect, parseDoctorList, formatDoctorList } from "@/components/csr/DoctorAutocomplete";
 import BuoiKhamPatientsModal from "@/components/csr/BuoiKhamPatientsModal";
+import DateRangeFilter, { resolvePreset, rangeLabel, type DateRange } from "@/components/csr/DateRangeFilter";
 import ToaThuocModal from "@/components/csr/ToaThuocModal";
 import { SkeletonTable } from "@/components/layout/Skeleton";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -556,14 +557,9 @@ export default function BuoiKhamPage() {
   const [doctorFilter, setDoctorFilter] = useState<string>("ALL");
   const [groupFilter, setGroupFilter] = useState<GroupFilter>("ALL");
 
-  const getCurrentMonthKey = () => {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    return `${y}-${m}`;
-  };
 
-  const [monthFilter, setMonthFilter] = useState<string>(getCurrentMonthKey);
+  // Lọc theo khoảng ngày khám (mặc định: tháng này) — dùng chung cho danh sách và nút Xuất Excel
+  const [range, setRange] = useState<DateRange>(() => resolvePreset("thisMonth"));
   const [exportingPage, setExportingPage] = useState(false);
 
   const [open, setOpen] = useState(false);
@@ -706,7 +702,10 @@ export default function BuoiKhamPage() {
     if (exportingPage) return;
     setExportingPage(true);
     try {
-      const res = await fetch(`/api/csr/export?format=${format}`);
+      const qs = new URLSearchParams({ format });
+      if (range.from) qs.set("from", range.from);
+      if (range.to) qs.set("to", range.to);
+      const res = await fetch(`/api/csr/export?${qs.toString()}`);
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
         throw new Error(errData.error || "Không thể xuất file Excel");
@@ -715,7 +714,7 @@ export default function BuoiKhamPage() {
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      const dateStr = new Date().toISOString().slice(0, 10);
+      const dateStr = range.from || range.to ? `${range.from || "dau"}_den_${range.to || "nay"}` : new Date().toISOString().slice(0, 10);
       a.download = format === "khamSucKhoe"
         ? `Kham_Suc_Khoe_VISI_${dateStr}.xlsx`
         : format === "rutGon"
@@ -731,9 +730,9 @@ export default function BuoiKhamPage() {
         type: "success",
         title: "Xuất Excel thành công",
         message: format === "khamSucKhoe"
-          ? "Đã tải file khám sức khỏe toàn bộ bệnh nhân (mẫu 101 cột)"
+          ? `Đã tải file khám sức khỏe — các đợt ${rangeLabel(range)} (mẫu 101 cột)`
           : format === "rutGon"
-          ? "Đã tải file rút gọn toàn bộ bệnh nhân (mẫu XNĐ / KNM)"
+          ? `Đã tải file rút gọn — các đợt ${rangeLabel(range)} (mẫu XNĐ / KNM)`
           : format === "tiepNhan"
           ? "Đã tải mẫu tiếp nhận — mỗi đợt khám một sheet"
           : "Đã tải file danh sách bệnh nhân (chuẩn Google Sheet)",
@@ -858,29 +857,6 @@ export default function BuoiKhamPage() {
     return [{ value: "ALL", label: "Tất cả bác sĩ" }, ...items];
   }, [list]);
 
-  // Danh sách các tháng có đợt khám
-  const monthOptions = useMemo<Option[]>(() => {
-    const map = new Map<string, string>();
-    const curKey = getCurrentMonthKey();
-    const now = new Date();
-    map.set(curKey, `Tháng ${now.getMonth() + 1}/${now.getFullYear()}`);
-
-    list.forEach((b) => {
-      if (b.ngayKham) {
-        const d = new Date(b.ngayKham);
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, "0");
-        const key = `${y}-${m}`;
-        const label = `Tháng ${d.getMonth() + 1}/${y}`;
-        map.set(key, label);
-      }
-    });
-    const items = Array.from(map.entries())
-      .sort((a, b) => b[0].localeCompare(a[0]))
-      .map(([value, label]) => ({ value, label }));
-    return [{ value: "ALL", label: "Tất cả tháng" }, ...items];
-  }, [list]);
-
   const groupOptions: Option<GroupFilter>[] = [
     { value: "ALL", label: "Tất cả phân nhóm" },
     { value: "HAS_A", label: "Có chỉ định mổ (A)" },
@@ -910,13 +886,12 @@ export default function BuoiKhamPage() {
       if (doctorFilter !== "ALL") {
         if (!b.bacSiKham || !parseDoctorList(b.bacSiKham).includes(doctorFilter)) return false;
       }
-      if (monthFilter !== "ALL") {
+      if (range.from || range.to) {
         if (!b.ngayKham) return false;
         const d = new Date(b.ngayKham);
-        const y = d.getFullYear();
-        const m = String(d.getMonth() + 1).padStart(2, "0");
-        const key = `${y}-${m}`;
-        if (key !== monthFilter) return false;
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        if (range.from && key < range.from) return false;
+        if (range.to && key > range.to) return false;
       }
       if (groupFilter === "HAS_A") {
         if ((b.stats?.nhomA ?? 0) <= 0) return false;
@@ -929,15 +904,15 @@ export default function BuoiKhamPage() {
       }
       return true;
     });
-  }, [list, statusFilter, doctorFilter, groupFilter, monthFilter]);
+  }, [list, statusFilter, doctorFilter, groupFilter, range]);
 
-  const hasActiveFilters = statusFilter !== "ALL" || doctorFilter !== "ALL" || groupFilter !== "ALL" || monthFilter !== getCurrentMonthKey();
+  const hasActiveFilters = statusFilter !== "ALL" || doctorFilter !== "ALL" || groupFilter !== "ALL" || range.preset !== "thisMonth";
 
   const resetFilters = () => {
     setStatusFilter("ALL");
     setDoctorFilter("ALL");
     setGroupFilter("ALL");
-    setMonthFilter(getCurrentMonthKey());
+    setRange(resolvePreset("thisMonth"));
   };
 
   // ── Đối chiếu HIS: chạy nền, cập nhật "đối chiếu gần nhất" ngay trên từng dòng ──
@@ -1287,7 +1262,7 @@ export default function BuoiKhamPage() {
                   type="button"
                   onClick={() => handleExportPageExcel("khamSucKhoe")}
                   disabled={exportingPage}
-                  title="Xuất Excel toàn bộ bệnh nhân theo mẫu Khám Sức Khỏe (101 cột)"
+                  title={`Xuất Excel bệnh nhân các đợt khám ${rangeLabel(range)} (mẫu Khám Sức Khỏe 101 cột)`}
                   className={cn(BTN_TEAL_SOFT, "rounded-r-none")}
                 >
                   {exportingPage ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
@@ -1330,7 +1305,7 @@ export default function BuoiKhamPage() {
             searchPlaceholder="Tìm xã, điểm khám, mã đợt, bác sĩ…"
             filters={
               <>
-                <ToolbarSelect icon={Calendar} className="w-[150px]" ariaLabel="Lọc theo tháng" value={monthFilter} onChange={setMonthFilter} options={monthOptions} active={monthFilter !== "ALL"} />
+                <DateRangeFilter value={range} onChange={setRange} className="shrink-0" />
                 <ToolbarSelect icon={UserCheck} className="w-[190px]" ariaLabel="Lọc theo bác sĩ" value={doctorFilter} onChange={setDoctorFilter} options={doctorOptions} active={doctorFilter !== "ALL"} />
                 <ToolbarSelect icon={Layers} className="w-[190px]" ariaLabel="Lọc theo phân nhóm" value={groupFilter} onChange={(v) => setGroupFilter(v as GroupFilter)} options={groupOptions} active={groupFilter !== "ALL"} />
                 {hasActiveFilters && (

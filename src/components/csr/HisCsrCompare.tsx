@@ -365,8 +365,13 @@ export interface XacNhanEntry {
 /** Hai cột HIS ↔ CSR cho từng ca, xác nhận tại chỗ — khỏi sang trang Đối chiếu dữ liệu HIS. */
 export function XacNhanListModal({ entries, onClose }: { entries: XacNhanEntry[]; onClose: () => void }) {
   const [state, setState] = React.useState<Record<string, "dang" | "xong" | string>>({});
+  // Lọc theo đợt khám ("" = tất cả) — mở từ nút tổng có thể gồm nhiều đợt
+  const [dotLoc, setDotLoc] = React.useState("");
+  const [anXong, setAnXong] = React.useState(false);
   if (entries.length === 0) return null;
   const xong = Object.values(state).filter((v) => v === "xong").length;
+  const dsDot = Array.from(new Map(entries.map((e) => [e.dot, entries.filter((y) => y.dot === e.dot).length])).entries());
+  const hienThi = entries.filter((e) => (!dotLoc || e.dot === dotLoc) && !(anXong && state[e.x.hoSoId] === "xong"));
 
   const xacNhan = async ({ x }: XacNhanEntry) => {
     setState((s) => ({ ...s, [x.hoSoId]: "dang" }));
@@ -411,8 +416,42 @@ export function XacNhanListModal({ entries, onClose }: { entries: XacNhanEntry[]
         </div>
       }
     >
-      <div className="max-h-[72vh] overflow-y-auto custom-scrollbar bg-[var(--surface-soft)] p-4 space-y-3">
-        {entries.map((e) => {
+      {(dsDot.length > 1 || xong > 0) && (
+        <div className="flex flex-wrap items-center gap-1.5 px-4 py-2.5 border-b border-[var(--line)] bg-[var(--surface)]">
+          {dsDot.length > 1 && (
+            <>
+              <span className="text-[12px] text-[var(--mute)] mr-1">Đợt khám:</span>
+              {[["", entries.length] as [string, number], ...dsDot].map(([dot, n]) => {
+                const on = dotLoc === dot;
+                return (
+                  <button
+                    key={dot || "__all"}
+                    type="button"
+                    onClick={() => setDotLoc(dot)}
+                    aria-pressed={on}
+                    title={dot || "Tất cả đợt"}
+                    className={`inline-flex items-center gap-1.5 h-8 max-w-[280px] px-2.5 rounded-[6px] border text-[12px] cursor-pointer transition-colors ${
+                      on ? "border-[var(--navy)] bg-[var(--navy-50)] text-[var(--navy)] font-semibold" : "border-[var(--line)] text-[var(--ink-soft)] hover:border-[var(--line-strong)] hover:bg-[var(--surface-soft)]"
+                    }`}
+                  >
+                    <span className="truncate">{dot || "Tất cả đợt"}</span>
+                    <span className="font-mono text-[11px] tabular-nums opacity-70">{n}</span>
+                  </button>
+                );
+              })}
+            </>
+          )}
+          {xong > 0 && (
+            <label className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-[var(--ink-soft)] cursor-pointer select-none">
+              <input type="checkbox" checked={anXong} onChange={(ev) => setAnXong(ev.target.checked)} className="accent-[var(--navy)]" />
+              Ẩn ca đã xác nhận
+            </label>
+          )}
+        </div>
+      )}
+      <div className="max-h-[68vh] overflow-y-auto custom-scrollbar bg-[var(--surface-soft)] p-4 space-y-3">
+        {hienThi.length === 0 && <div className="py-10 text-center text-[13px] text-[var(--mute)]">Không còn ca nào trong bộ lọc này.</div>}
+        {hienThi.map((e) => {
           const { x } = e;
           const st = state[x.hoSoId];
           const r: HisRow = {

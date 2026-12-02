@@ -530,6 +530,31 @@ export function buildHisChiTiet(o: {
 }
 
 /** Tự dò tên bảng và tên cột thực tế trong bảng QLyCapThe của HIS SQL Server */
+/** CCCD 12 số hợp lệ (đã chuẩn hoá số 0 đầu) để điền vào hồ sơ CSR đang thiếu; không phải CCCD 12 số thì bỏ qua. */
+export function cccdDeDien(hisCccd?: string | null): string | null {
+  const n = foldCccd(hisCccd);
+  return /^0\d{11}$/.test(n) ? n : null;
+}
+
+/** Đọc CCCD của bệnh nhân HIS theo mã BN (QLyCapThe.Ma) — dùng khi người dùng xác nhận đúng người. */
+export async function fetchHisCccd(pool: sql.ConnectionPool, maHIS: string): Promise<string | null> {
+  if (!maHIS) return null;
+  try {
+    const { tableName, cmndCol } = await getQLyCapTheColumns(pool);
+    if (!cmndCol) return null;
+    const ma = maHIS.trim();
+    const res = await pool
+      .request()
+      .input("m1", sql.NVarChar, ma)
+      .input("m2", sql.NVarChar, ma.replace(/\./g, ""))
+      .query(`SELECT TOP 1 [${cmndCol}] AS CMND FROM [${tableName}] WITH (NOLOCK) WHERE Ma IN (@m1, @m2)`);
+    return cccdDeDien(res.recordset?.[0]?.CMND);
+  } catch (e) {
+    console.error("[HIS] đọc CCCD theo mã BN lỗi:", e);
+    return null;
+  }
+}
+
 async function getQLyCapTheColumns(pool: sql.ConnectionPool): Promise<{
   tableName: string;
   cmndCol: string | null;
@@ -1144,6 +1169,9 @@ export async function batchCheckHISForPatients(
         }
         if (matchType === "exact") {
           Object.assign(updateData, dec.data);
+          // Khớp chắc chắn (CCCD / mã thẻ BHYT) mà CSR chưa có CCCD → lấy CCCD từ HIS
+          const cccdHis = !foldId(p.cccd) ? cccdDeDien(hisCccd) : null;
+          if (cccdHis) updateData.cccd = cccdHis;
           if (traVeChuaMo) {
             updateData.ngayMoThucTe = null;
             updateData.trangThaiDieuTri = null;

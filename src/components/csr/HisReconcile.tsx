@@ -16,6 +16,7 @@ import {
   RefreshCw,
   X,
   XCircle,
+  ArrowRight,
 } from "lucide-react";
 import Modal from "@/components/layout/Modal";
 import { useToast } from "@/components/providers/ToastProvider";
@@ -268,7 +269,7 @@ export function HisReconcilePanel({
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 16, scale: 0.98 }}
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="fixed bottom-4 right-4 z-[900] w-[420px] max-w-[calc(100vw-32px)] bg-[var(--surface)] border border-[var(--line-strong)] rounded-[10px] shadow-[var(--shadow-lg)] overflow-hidden"
+        className="fixed bottom-4 right-4 z-[900] w-[540px] max-w-[calc(100vw-32px)] bg-[var(--surface)] border border-[var(--line-strong)] rounded-[10px] shadow-[var(--shadow-lg)] overflow-hidden"
       >
         {/* Header */}
         <div className="flex items-center gap-3 px-4 py-3 border-b border-[var(--line)]">
@@ -323,55 +324,55 @@ export function HisReconcilePanel({
                 { label: "Mổ trước", value: sum("surgeryPrior"), cls: "text-[var(--violet)]" },
                 { label: "Lỗi", value: errors, cls: errors ? "text-[var(--rose)]" : "text-[var(--mute-soft)]" },
               ].map((s) => (
-                <div key={s.label} className="px-2.5 py-2 min-w-0">
+                <div key={s.label} className="px-3 py-2 min-w-0">
                   <div className={`font-mono text-[17px] font-bold leading-tight tabular-nums ${s.cls}`}>{s.value.toLocaleString("vi-VN")}</div>
-                  <div className="text-[11px] font-medium text-[var(--mute)] whitespace-nowrap truncate">{s.label}</div>
+                  <div className="text-[11px] font-medium leading-tight text-[var(--mute)]">{s.label}</div>
                 </div>
               ))}
             </div>
 
             {/* Danh sách đợt */}
-            <ul className="max-h-[240px] overflow-y-auto custom-scrollbar divide-y divide-[var(--line-soft)]">
+            <ul className="max-h-[300px] overflow-y-auto custom-scrollbar divide-y divide-[var(--line-soft)]">
               {bulk.items.map((it) => {
                 const m = STATUS_META[it.status];
                 const Icon = m.icon;
                 return (
-                  <li key={it.id} className="flex items-center gap-2.5 px-4 py-2" title={it.error || undefined}>
-                    <Icon className={`w-3.5 h-3.5 shrink-0 ${m.cls}`} />
+                  <li key={it.id} className="flex items-start gap-2.5 px-4 py-2.5" title={it.error || undefined}>
+                    <Icon className={`w-3.5 h-3.5 mt-0.5 shrink-0 ${m.cls}`} />
                     <div className="flex-1 min-w-0">
-                      <div className={`text-[12px] truncate ${it.status === "skipped" ? "text-[var(--mute)]" : "text-[var(--ink)] font-semibold"}`}>{it.name}</div>
-                      <div className="text-[11px] font-mono text-[var(--mute)] truncate">
-                        {fmtBuoiKhamCode(it.id)}
-                        {it.status === "error" && it.error ? <span className="text-[var(--rose)]"> · {it.error}</span> : null}
+                      {/* Tên đợt đầy đủ (tối đa 2 dòng) — số liệu xuống dòng dưới, không còn bị cắt */}
+                      <div className={`text-[12.5px] leading-snug line-clamp-2 ${it.status === "skipped" ? "text-[var(--mute)]" : "text-[var(--ink)] font-semibold"}`}>{it.name}</div>
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] tabular-nums text-[var(--ink-soft)]">
+                        <span className="font-mono text-[var(--mute)]">{fmtBuoiKhamCode(it.id)}</span>
+                        {it.status === "error" && it.error ? <span className="text-[var(--rose)]">{it.error}</span> : null}
+                        {it.log && it.status === "done" ? (
+                          <>
+                            <span><b className="font-mono text-[var(--navy)]">{it.log.found ?? 0}</b><span className="font-mono">/{it.log.total ?? 0}</span> khớp HIS</span>
+                            {(it.log.surgery ?? 0) > 0 && <span className="text-[var(--teal-deep)]"><b className="font-mono">{it.log.surgery}</b> mổ</span>}
+                            {canXacNhanCua(it).length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => setXemXacNhan(canXacNhanCua(it))}
+                                className="inline-flex items-center gap-1 h-6 rounded-[4px] border border-[var(--amber)]/50 px-1.5 font-semibold text-[var(--amber-deep)] bg-[var(--amber-soft)] hover:bg-[var(--amber)] hover:text-white cursor-pointer"
+                                title="Có mổ trên HIS nhưng chỉ khớp Họ tên + Năm sinh — bấm để so và xác nhận các ca của riêng đợt này"
+                              >
+                                Xác nhận {canXacNhanCua(it).length} ca đợt này
+                                <ArrowRight aria-hidden="true" className="w-3 h-3" />
+                              </button>
+                            )}
+                            {(it.log.choMo ?? 0) > 0 && <span className="text-[var(--amber-deep)]"><b className="font-mono">{it.log.choMo}</b> chờ mổ</span>}
+                            {(it.log.surgeryPrior ?? 0) > 0 && <span className="text-[var(--violet)]"><b className="font-mono">{it.log.surgeryPrior}</b> mổ trước</span>}
+                            {(() => {
+                              const l = it.log;
+                              const con = Math.max(0, (l.found ?? 0) - (l.surgery ?? 0) - canXacNhanCua(it).length - (l.choMo ?? 0) - (l.surgeryPrior ?? 0));
+                              return con > 0 ? <span title="Có trên HIS nhưng chưa có ca mổ (đã đến khám / chưa mổ)"><b className="font-mono">{con}</b> chưa mổ</span> : null;
+                            })()}
+                          </>
+                        ) : it.status !== "error" ? (
+                          <span className="text-[var(--mute)]">{m.label}</span>
+                        ) : null}
                       </div>
                     </div>
-                    <span className="shrink-0 font-mono text-[11px] tabular-nums text-[var(--ink-soft)]">
-                      {it.log && it.status === "done" ? (
-                        <>
-                          <b className="text-[var(--navy)]">{it.log.found ?? 0}</b>/{it.log.total ?? 0}
-                          {(it.log.surgery ?? 0) > 0 && <span className="text-[var(--teal-deep)]"> · {it.log.surgery} mổ</span>}
-                          {canXacNhanCua(it).length > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => setXemXacNhan(canXacNhanCua(it))}
-                              className="ml-1 rounded px-1 font-bold text-[var(--amber-deep)] bg-[var(--amber-soft)] hover:bg-[var(--amber)] hover:text-white cursor-pointer"
-                              title="Có mổ trên HIS nhưng chỉ khớp Họ tên + Năm sinh — bấm để so và xác nhận"
-                            >
-                              {canXacNhanCua(it).length} cần xác nhận
-                            </button>
-                          )}
-                          {(it.log.choMo ?? 0) > 0 && <span className="text-[var(--amber-deep)]"> · {it.log.choMo} chờ mổ</span>}
-                          {(it.log.surgeryPrior ?? 0) > 0 && <span className="text-[var(--violet)]"> · +{it.log.surgeryPrior} trước</span>}
-                          {(() => {
-                            const l = it.log;
-                            const con = Math.max(0, (l.found ?? 0) - (l.surgery ?? 0) - canXacNhanCua(it).length - (l.choMo ?? 0) - (l.surgeryPrior ?? 0));
-                            return con > 0 ? <span title="Có trên HIS nhưng chưa có ca mổ (đã đến khám / chưa mổ)"> · {con} chưa mổ</span> : null;
-                          })()}
-                        </>
-                      ) : (
-                        <span className="text-[11px] text-[var(--mute)]">{m.label}</span>
-                      )}
-                    </span>
                   </li>
                 );
               })}
@@ -382,14 +383,14 @@ export function HisReconcilePanel({
         {!running && tatCaXacNhan.length > 0 && (
           <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-t border-[var(--line)] bg-[var(--amber-soft)]">
             <span className="text-[11.5px] text-[var(--amber-deep)]">
-              <b className="font-mono">{tatCaXacNhan.length}</b> ca có mổ nhưng chỉ khớp Họ tên + Năm sinh — chưa tính tiến độ
+              <b className="font-mono">{tatCaXacNhan.length}</b> ca có mổ nhưng chỉ khớp Họ tên + Năm sinh — chưa tính tiến độ. Bấm nút ở từng đợt để xác nhận riêng đợt đó.
             </span>
             <button
               type="button"
               onClick={() => setXemXacNhan(tatCaXacNhan)}
               className="shrink-0 h-7 px-2.5 rounded-[8px] text-[11.5px] font-bold text-white bg-[var(--amber)] hover:bg-[var(--amber-deep)] cursor-pointer"
             >
-              Xem &amp; xác nhận
+              {bulk.items.filter((it) => canXacNhanCua(it).length > 0).length > 1 ? "Xác nhận tất cả" : "Xem & xác nhận"}
             </button>
           </div>
         )}

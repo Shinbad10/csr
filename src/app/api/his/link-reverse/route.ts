@@ -4,7 +4,7 @@ import { authOptions, canAccessCoSo } from "@/lib/auth";
 import { getPrisma } from "@/lib/prisma";
 import { triggerSync } from "@/lib/syncWorker";
 import sql from "mssql";
-import { appendHisNote, getHisConfig, fetchHisRevenue, clearPhacoCache, hisNgayLuu, ngayKhamVN } from "@/lib/his";
+import { appendHisNote, getHisConfig, fetchHisRevenue, fetchHisCccd, cccdDeDien, foldId, clearPhacoCache, hisNgayLuu, ngayKhamVN } from "@/lib/his";
 import { broadcastEvent } from "@/lib/events";
 import { ghiXacNhanMo } from "@/lib/csr";
 
@@ -48,9 +48,14 @@ export async function POST(request: Request) {
         updateData.ngayMoThucTe = hisNgayLuu(`${ngayKhamVN(new Date())}T00:00:00Z`); // hôm nay theo giờ VN
       }
 
-      if (item.soTienThucThu != null && Number(item.soTienThucThu) > 0) {
-        updateData.soTienThucThu = Number(item.soTienThucThu);
-      } else {
+      /* Người dùng đã xác nhận đúng người → hồ sơ CSR thiếu CCCD thì lấy CCCD từ HIS (đọc trên HIS theo mã BN). Chỉ điền CCCD 12 số, không ghi đè. */
+      const thieuCccd = !foldId(hoSo.cccd);
+      const cccdTuClient = thieuCccd ? cccdDeDien(item.cccdHIS) : null;
+      if (cccdTuClient) updateData.cccd = cccdTuClient;
+      const canDoanhThu = !(item.soTienThucThu != null && Number(item.soTienThucThu) > 0);
+      if (!canDoanhThu) updateData.soTienThucThu = Number(item.soTienThucThu);
+
+      if (canDoanhThu || (thieuCccd && !cccdTuClient)) {
         try {
           const config = await getHisConfig(hoSo.coSoId);
           const pool = await new sql.ConnectionPool({
@@ -63,13 +68,18 @@ export async function POST(request: Request) {
             connectionTimeout: 5000,
             requestTimeout: 10000,
           }).connect();
-          const rev = await fetchHisRevenue(pool, item.maHIS);
-          await pool.close();
-          if (rev != null && rev > 0) {
-            updateData.soTienThucThu = rev;
+          try {
+            const [rev, cccdHis] = await Promise.all([
+              canDoanhThu ? fetchHisRevenue(pool, item.maHIS) : Promise.resolve(null),
+              thieuCccd && !cccdTuClient ? fetchHisCccd(pool, item.maHIS) : Promise.resolve(null),
+            ]);
+            if (rev != null && rev > 0) updateData.soTienThucThu = rev;
+            if (cccdHis) updateData.cccd = cccdHis;
+          } finally {
+            await pool.close();
           }
         } catch (err) {
-          console.error("Error fetching revenue in link-reverse:", err);
+          console.error("Error reading HIS in link-reverse:", err);
         }
       }
 
