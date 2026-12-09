@@ -16,8 +16,8 @@ import { useRealtimeEvent } from "@/lib/useRealtime";
 import { can, roleLabel } from "@/lib/permissions";
 import { dotBiKhoa, duocSuaSauNgayKham } from "@/lib/khoaSua";
 import {
-  CHAN_DOAN, TIEN_SU_PT, tienSuPTGiaTri, tachDoKinh, ghepDoKinh, chuanDiop, KHUYEN_NGHI, THI_LUC, parseDiag, ageOf, fmtDate, fmtBuoiKhamName, bhytLevel, isCardNumber, statusOf, type HoSo,
-  fmtSinhTuoi, mucHuongHienThi
+  CHAN_DOAN, TIEN_SU_PT, tienSuPTGiaTri, tachDoKinh, ghepDoKinh, chuanDiop, KHUYEN_NGHI, THI_LUC, parseDiag, ageOf, fmtBuoiKhamName, bhytLevel, isCardNumber, statusOf, type HoSo,
+  fmtSinhTuoi, mucHuongHienThi, fmtKhoangNgayKham
 } from "@/lib/csr";
 import {
   BENH_SU_OPTIONS, BENH_LY_OPTIONS, LOAI_BENH_LY_OPTIONS, HUONG_XU_TRI, MUC_HUONG_OPTS, MUC_HUONG_LABELS,
@@ -36,7 +36,7 @@ const CameraScannerModal = dynamic(() => import("@/components/csr/CameraScannerM
 import { BarcodeScannerInput } from "@/components/csr/BarcodeScannerInput";
 import { Skeleton3Column, SkeletonList, SkeletonForm } from "@/components/layout/Skeleton";
 
-interface BuoiKham { id: string; coSoId: string; coSo?: { id: string; ten: string; cauHinhTruong?: string | null }; ngayKham: string; xa: string; diaDiem: string; bacSiKham?: string | null; ghiChu?: string | null; trangThai?: string | null }
+interface BuoiKham { id: string; coSoId: string; coSo?: { id: string; ten: string; cauHinhTruong?: string | null }; ngayKham: string; ngayKetThuc?: string | null; xa: string; diaDiem: string; bacSiKham?: string | null; ghiChu?: string | null; trangThai?: string | null }
 
 const CO_KHONG = ["Có", "Không"];
 /** Boolean? ⇄ "Có" / "Không" / "" cho ChoiceRow */
@@ -1248,6 +1248,7 @@ export default function ExamPage() {
     if (on("tienSuPhauThuat")) payload.tienSuPhauThuat = f.tienSuPhauThuat;
     if (on("loaiBenhSu")) { payload.loaiBenhSu = f.loaiBenhSu; payload.loaiBenhSuKhac = f.loaiBenhSuKhac; }
     if (on("chieuCao")) payload.chieuCao = f.chieuCao;
+    if (on("canNang")) payload.canNang = f.canNang;
     const teamDocs = parseDoctorList(buoiKham?.bacSiKham);
     const defaultDoc = teamDocs.length === 1 ? teamDocs[0] : null;
     payload.bacSiChiDinh = f.bacSiChiDinh || defaultDoc || selected.bacSiChiDinh || null;
@@ -2043,7 +2044,7 @@ export default function ExamPage() {
               {/* Bối cảnh đợt khám: suy tự động từ đợt khám + tài khoản đăng nhập.
                   Để ở cột hồ sơ thay vì dựng thành ô nhập trong phiếu khám. */}
               <dl className="mt-3 pt-3 border-t border-[var(--line-soft)] flex flex-wrap gap-x-5 gap-y-1.5">
-                <Meta k="Ngày khám" v={fmtDate(buoiKham?.ngayKham)} mono />
+                <Meta k="Ngày khám" v={fmtKhoangNgayKham(buoiKham?.ngayKham, buoiKham?.ngayKetThuc)} mono />
                 {isFieldOn(cfg, "diemKham") && <Meta k="Điểm khám" v={buoiKham?.diaDiem || "—"} />}
                 <Meta k="Xã khám" v={buoiKham?.xa || "—"} />
                 <Meta k="Bác sĩ khám" v={f.bacSiChiDinh || buoiKham?.bacSiKham || selected.bacSiChiDinh || "—"} />

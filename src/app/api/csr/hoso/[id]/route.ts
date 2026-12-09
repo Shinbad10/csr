@@ -81,7 +81,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const update: Record<string, unknown> = { updatedBy: session.user.id };
 
     // Bản đang lưu: để chặn sửa đợt đã khoá và ghi lịch sử CŨ → MỚI
-    const cur = await prisma.hoSoBenhNhan.findUnique({ where: { id }, include: { buoiKham: { select: { ngayKham: true, trangThai: true } } } });
+    const cur = await prisma.hoSoBenhNhan.findUnique({ where: { id }, include: { buoiKham: { select: { ngayKham: true, ngayKetThuc: true, trangThai: true } } } });
     if (!cur) return NextResponse.json({ error: "Không tìm thấy hồ sơ" }, { status: 404 });
     if (!canAccessCoSo(session, cur.coSoId)) return NextResponse.json({ error: KHAC_CO_SO }, { status: 403 });
     // Đợt đã qua ngày: thông tin hành chính / phiếu khám chỉ Quản trị viên được sửa
@@ -174,7 +174,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     const current = await prisma.hoSoBenhNhan.findUnique({
       where: { id },
       include: {
-        buoiKham: { select: { bacSiKham: true, ngayKham: true, trangThai: true } },
+        buoiKham: { select: { bacSiKham: true, ngayKham: true, ngayKetThuc: true, trangThai: true } },
         coSo: { select: { cauHinhTruong: true } },
       },
     });

@@ -4370,6 +4370,7 @@ export namespace Prisma {
     id: string | null
     coSoId: string | null
     ngayKham: Date | null
+    ngayKetThuc: Date | null
     xa: string | null
     diaDiem: string | null
     bacSiKham: string | null
@@ -4386,6 +4387,7 @@ export namespace Prisma {
     id: string | null
     coSoId: string | null
     ngayKham: Date | null
+    ngayKetThuc: Date | null
     xa: string | null
     diaDiem: string | null
     bacSiKham: string | null
@@ -4402,6 +4404,7 @@ export namespace Prisma {
     id: number
     coSoId: number
     ngayKham: number
+    ngayKetThuc: number
     xa: number
     diaDiem: number
     bacSiKham: number
@@ -4420,6 +4423,7 @@ export namespace Prisma {
     id?: true
     coSoId?: true
     ngayKham?: true
+    ngayKetThuc?: true
     xa?: true
     diaDiem?: true
     bacSiKham?: true
@@ -4436,6 +4440,7 @@ export namespace Prisma {
     id?: true
     coSoId?: true
     ngayKham?: true
+    ngayKetThuc?: true
     xa?: true
     diaDiem?: true
     bacSiKham?: true
@@ -4452,6 +4457,7 @@ export namespace Prisma {
     id?: true
     coSoId?: true
     ngayKham?: true
+    ngayKetThuc?: true
     xa?: true
     diaDiem?: true
     bacSiKham?: true
@@ -4541,6 +4547,7 @@ export namespace Prisma {
     id: string
     coSoId: string
     ngayKham: Date
+    ngayKetThuc: Date | null
     xa: string
     diaDiem: string
     bacSiKham: string | null
@@ -4574,6 +4581,7 @@ export namespace Prisma {
     id?: boolean
     coSoId?: boolean
     ngayKham?: boolean
+    ngayKetThuc?: boolean
     xa?: boolean
     diaDiem?: boolean
     bacSiKham?: boolean
@@ -4594,6 +4602,7 @@ export namespace Prisma {
     id?: boolean
     coSoId?: boolean
     ngayKham?: boolean
+    ngayKetThuc?: boolean
     xa?: boolean
     diaDiem?: boolean
     bacSiKham?: boolean
@@ -4612,6 +4621,7 @@ export namespace Prisma {
     id?: boolean
     coSoId?: boolean
     ngayKham?: boolean
+    ngayKetThuc?: boolean
     xa?: boolean
     diaDiem?: boolean
     bacSiKham?: boolean
@@ -4630,6 +4640,7 @@ export namespace Prisma {
     id?: boolean
     coSoId?: boolean
     ngayKham?: boolean
+    ngayKetThuc?: boolean
     xa?: boolean
     diaDiem?: boolean
     bacSiKham?: boolean
@@ -4642,7 +4653,7 @@ export namespace Prisma {
     xoaBoi?: boolean
   }
 
-  export type BuoiKhamOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "coSoId" | "ngayKham" | "xa" | "diaDiem" | "bacSiKham" | "ghiChu" | "nguoiTao" | "createdAt" | "syncStatus" | "trangThai" | "xoaLuc" | "xoaBoi", ExtArgs["result"]["buoiKham"]>
+  export type BuoiKhamOmit<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = $Extensions.GetOmit<"id" | "coSoId" | "ngayKham" | "ngayKetThuc" | "xa" | "diaDiem" | "bacSiKham" | "ghiChu" | "nguoiTao" | "createdAt" | "syncStatus" | "trangThai" | "xoaLuc" | "xoaBoi", ExtArgs["result"]["buoiKham"]>
   export type BuoiKhamInclude<ExtArgs extends $Extensions.InternalArgs = $Extensions.DefaultArgs> = {
     coSo?: boolean | CoSoDefaultArgs<ExtArgs>
     nguoiTaoRef?: boolean | NguoiDungCSRDefaultArgs<ExtArgs>
@@ -4669,6 +4680,7 @@ export namespace Prisma {
       id: string
       coSoId: string
       ngayKham: Date
+      ngayKetThuc: Date | null
       xa: string
       diaDiem: string
       bacSiKham: string | null
@@ -5108,6 +5120,7 @@ export namespace Prisma {
     readonly id: FieldRef<"BuoiKham", 'String'>
     readonly coSoId: FieldRef<"BuoiKham", 'String'>
     readonly ngayKham: FieldRef<"BuoiKham", 'DateTime'>
+    readonly ngayKetThuc: FieldRef<"BuoiKham", 'DateTime'>
     readonly xa: FieldRef<"BuoiKham", 'String'>
     readonly diaDiem: FieldRef<"BuoiKham", 'String'>
     readonly bacSiKham: FieldRef<"BuoiKham", 'String'>
@@ -12959,6 +12972,7 @@ export namespace Prisma {
     id: 'id',
     coSoId: 'coSoId',
     ngayKham: 'ngayKham',
+    ngayKetThuc: 'ngayKetThuc',
     xa: 'xa',
     diaDiem: 'diaDiem',
     bacSiKham: 'bacSiKham',
@@ -13397,6 +13411,7 @@ export namespace Prisma {
     id?: StringFilter<"BuoiKham"> | string
     coSoId?: StringFilter<"BuoiKham"> | string
     ngayKham?: DateTimeFilter<"BuoiKham"> | Date | string
+    ngayKetThuc?: DateTimeNullableFilter<"BuoiKham"> | Date | string | null
     xa?: StringFilter<"BuoiKham"> | string
     diaDiem?: StringFilter<"BuoiKham"> | string
     bacSiKham?: StringNullableFilter<"BuoiKham"> | string | null
@@ -13416,6 +13431,7 @@ export namespace Prisma {
     id?: SortOrder
     coSoId?: SortOrder
     ngayKham?: SortOrder
+    ngayKetThuc?: SortOrderInput | SortOrder
     xa?: SortOrder
     diaDiem?: SortOrder
     bacSiKham?: SortOrderInput | SortOrder
@@ -13438,6 +13454,7 @@ export namespace Prisma {
     NOT?: BuoiKhamWhereInput | BuoiKhamWhereInput[]
     coSoId?: StringFilter<"BuoiKham"> | string
     ngayKham?: DateTimeFilter<"BuoiKham"> | Date | string
+    ngayKetThuc?: DateTimeNullableFilter<"BuoiKham"> | Date | string | null
     xa?: StringFilter<"BuoiKham"> | string
     diaDiem?: StringFilter<"BuoiKham"> | string
     bacSiKham?: StringNullableFilter<"BuoiKham"> | string | null
@@ -13457,6 +13474,7 @@ export namespace Prisma {
     id?: SortOrder
     coSoId?: SortOrder
     ngayKham?: SortOrder
+    ngayKetThuc?: SortOrderInput | SortOrder
     xa?: SortOrder
     diaDiem?: SortOrder
     bacSiKham?: SortOrderInput | SortOrder
@@ -13479,6 +13497,7 @@ export namespace Prisma {
     id?: StringWithAggregatesFilter<"BuoiKham"> | string
     coSoId?: StringWithAggregatesFilter<"BuoiKham"> | string
     ngayKham?: DateTimeWithAggregatesFilter<"BuoiKham"> | Date | string
+    ngayKetThuc?: DateTimeNullableWithAggregatesFilter<"BuoiKham"> | Date | string | null
     xa?: StringWithAggregatesFilter<"BuoiKham"> | string
     diaDiem?: StringWithAggregatesFilter<"BuoiKham"> | string
     bacSiKham?: StringNullableWithAggregatesFilter<"BuoiKham"> | string | null
@@ -14460,6 +14479,7 @@ export namespace Prisma {
   export type BuoiKhamCreateInput = {
     id?: string
     ngayKham: Date | string
+    ngayKetThuc?: Date | string | null
     xa: string
     diaDiem: string
     bacSiKham?: string | null
@@ -14478,6 +14498,7 @@ export namespace Prisma {
     id?: string
     coSoId: string
     ngayKham: Date | string
+    ngayKetThuc?: Date | string | null
     xa: string
     diaDiem: string
     bacSiKham?: string | null
@@ -14494,6 +14515,7 @@ export namespace Prisma {
   export type BuoiKhamUpdateInput = {
     id?: StringFieldUpdateOperationsInput | string
     ngayKham?: DateTimeFieldUpdateOperationsInput | Date | string
+    ngayKetThuc?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     xa?: StringFieldUpdateOperationsInput | string
     diaDiem?: StringFieldUpdateOperationsInput | string
     bacSiKham?: NullableStringFieldUpdateOperationsInput | string | null
@@ -14512,6 +14534,7 @@ export namespace Prisma {
     id?: StringFieldUpdateOperationsInput | string
     coSoId?: StringFieldUpdateOperationsInput | string
     ngayKham?: DateTimeFieldUpdateOperationsInput | Date | string
+    ngayKetThuc?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     xa?: StringFieldUpdateOperationsInput | string
     diaDiem?: StringFieldUpdateOperationsInput | string
     bacSiKham?: NullableStringFieldUpdateOperationsInput | string | null
@@ -14529,6 +14552,7 @@ export namespace Prisma {
     id?: string
     coSoId: string
     ngayKham: Date | string
+    ngayKetThuc?: Date | string | null
     xa: string
     diaDiem: string
     bacSiKham?: string | null
@@ -14544,6 +14568,7 @@ export namespace Prisma {
   export type BuoiKhamUpdateManyMutationInput = {
     id?: StringFieldUpdateOperationsInput | string
     ngayKham?: DateTimeFieldUpdateOperationsInput | Date | string
+    ngayKetThuc?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     xa?: StringFieldUpdateOperationsInput | string
     diaDiem?: StringFieldUpdateOperationsInput | string
     bacSiKham?: NullableStringFieldUpdateOperationsInput | string | null
@@ -14559,6 +14584,7 @@ export namespace Prisma {
     id?: StringFieldUpdateOperationsInput | string
     coSoId?: StringFieldUpdateOperationsInput | string
     ngayKham?: DateTimeFieldUpdateOperationsInput | Date | string
+    ngayKetThuc?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     xa?: StringFieldUpdateOperationsInput | string
     diaDiem?: StringFieldUpdateOperationsInput | string
     bacSiKham?: NullableStringFieldUpdateOperationsInput | string | null
@@ -15635,6 +15661,7 @@ export namespace Prisma {
     id?: SortOrder
     coSoId?: SortOrder
     ngayKham?: SortOrder
+    ngayKetThuc?: SortOrder
     xa?: SortOrder
     diaDiem?: SortOrder
     bacSiKham?: SortOrder
@@ -15651,6 +15678,7 @@ export namespace Prisma {
     id?: SortOrder
     coSoId?: SortOrder
     ngayKham?: SortOrder
+    ngayKetThuc?: SortOrder
     xa?: SortOrder
     diaDiem?: SortOrder
     bacSiKham?: SortOrder
@@ -15667,6 +15695,7 @@ export namespace Prisma {
     id?: SortOrder
     coSoId?: SortOrder
     ngayKham?: SortOrder
+    ngayKetThuc?: SortOrder
     xa?: SortOrder
     diaDiem?: SortOrder
     bacSiKham?: SortOrder
@@ -17091,6 +17120,7 @@ export namespace Prisma {
   export type BuoiKhamCreateWithoutCoSoInput = {
     id?: string
     ngayKham: Date | string
+    ngayKetThuc?: Date | string | null
     xa: string
     diaDiem: string
     bacSiKham?: string | null
@@ -17107,6 +17137,7 @@ export namespace Prisma {
   export type BuoiKhamUncheckedCreateWithoutCoSoInput = {
     id?: string
     ngayKham: Date | string
+    ngayKetThuc?: Date | string | null
     xa: string
     diaDiem: string
     bacSiKham?: string | null
@@ -17348,6 +17379,7 @@ export namespace Prisma {
     id?: StringFilter<"BuoiKham"> | string
     coSoId?: StringFilter<"BuoiKham"> | string
     ngayKham?: DateTimeFilter<"BuoiKham"> | Date | string
+    ngayKetThuc?: DateTimeNullableFilter<"BuoiKham"> | Date | string | null
     xa?: StringFilter<"BuoiKham"> | string
     diaDiem?: StringFilter<"BuoiKham"> | string
     bacSiKham?: StringNullableFilter<"BuoiKham"> | string | null
@@ -17541,6 +17573,7 @@ export namespace Prisma {
   export type BuoiKhamCreateWithoutNguoiTaoRefInput = {
     id?: string
     ngayKham: Date | string
+    ngayKetThuc?: Date | string | null
     xa: string
     diaDiem: string
     bacSiKham?: string | null
@@ -17558,6 +17591,7 @@ export namespace Prisma {
     id?: string
     coSoId: string
     ngayKham: Date | string
+    ngayKetThuc?: Date | string | null
     xa: string
     diaDiem: string
     bacSiKham?: string | null
@@ -18596,6 +18630,7 @@ export namespace Prisma {
   export type BuoiKhamCreateWithoutHoSoInput = {
     id?: string
     ngayKham: Date | string
+    ngayKetThuc?: Date | string | null
     xa: string
     diaDiem: string
     bacSiKham?: string | null
@@ -18613,6 +18648,7 @@ export namespace Prisma {
     id?: string
     coSoId: string
     ngayKham: Date | string
+    ngayKetThuc?: Date | string | null
     xa: string
     diaDiem: string
     bacSiKham?: string | null
@@ -18829,6 +18865,7 @@ export namespace Prisma {
   export type BuoiKhamUpdateWithoutHoSoInput = {
     id?: StringFieldUpdateOperationsInput | string
     ngayKham?: DateTimeFieldUpdateOperationsInput | Date | string
+    ngayKetThuc?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     xa?: StringFieldUpdateOperationsInput | string
     diaDiem?: StringFieldUpdateOperationsInput | string
     bacSiKham?: NullableStringFieldUpdateOperationsInput | string | null
@@ -18846,6 +18883,7 @@ export namespace Prisma {
     id?: StringFieldUpdateOperationsInput | string
     coSoId?: StringFieldUpdateOperationsInput | string
     ngayKham?: DateTimeFieldUpdateOperationsInput | Date | string
+    ngayKetThuc?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     xa?: StringFieldUpdateOperationsInput | string
     diaDiem?: StringFieldUpdateOperationsInput | string
     bacSiKham?: NullableStringFieldUpdateOperationsInput | string | null
@@ -19449,6 +19487,7 @@ export namespace Prisma {
   export type BuoiKhamCreateManyCoSoInput = {
     id?: string
     ngayKham: Date | string
+    ngayKetThuc?: Date | string | null
     xa: string
     diaDiem: string
     bacSiKham?: string | null
@@ -19547,6 +19586,7 @@ export namespace Prisma {
   export type BuoiKhamUpdateWithoutCoSoInput = {
     id?: StringFieldUpdateOperationsInput | string
     ngayKham?: DateTimeFieldUpdateOperationsInput | Date | string
+    ngayKetThuc?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     xa?: StringFieldUpdateOperationsInput | string
     diaDiem?: StringFieldUpdateOperationsInput | string
     bacSiKham?: NullableStringFieldUpdateOperationsInput | string | null
@@ -19563,6 +19603,7 @@ export namespace Prisma {
   export type BuoiKhamUncheckedUpdateWithoutCoSoInput = {
     id?: StringFieldUpdateOperationsInput | string
     ngayKham?: DateTimeFieldUpdateOperationsInput | Date | string
+    ngayKetThuc?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     xa?: StringFieldUpdateOperationsInput | string
     diaDiem?: StringFieldUpdateOperationsInput | string
     bacSiKham?: NullableStringFieldUpdateOperationsInput | string | null
@@ -19579,6 +19620,7 @@ export namespace Prisma {
   export type BuoiKhamUncheckedUpdateManyWithoutCoSoInput = {
     id?: StringFieldUpdateOperationsInput | string
     ngayKham?: DateTimeFieldUpdateOperationsInput | Date | string
+    ngayKetThuc?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     xa?: StringFieldUpdateOperationsInput | string
     diaDiem?: StringFieldUpdateOperationsInput | string
     bacSiKham?: NullableStringFieldUpdateOperationsInput | string | null
@@ -19856,6 +19898,7 @@ export namespace Prisma {
     id?: string
     coSoId: string
     ngayKham: Date | string
+    ngayKetThuc?: Date | string | null
     xa: string
     diaDiem: string
     bacSiKham?: string | null
@@ -20097,6 +20140,7 @@ export namespace Prisma {
   export type BuoiKhamUpdateWithoutNguoiTaoRefInput = {
     id?: StringFieldUpdateOperationsInput | string
     ngayKham?: DateTimeFieldUpdateOperationsInput | Date | string
+    ngayKetThuc?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     xa?: StringFieldUpdateOperationsInput | string
     diaDiem?: StringFieldUpdateOperationsInput | string
     bacSiKham?: NullableStringFieldUpdateOperationsInput | string | null
@@ -20114,6 +20158,7 @@ export namespace Prisma {
     id?: StringFieldUpdateOperationsInput | string
     coSoId?: StringFieldUpdateOperationsInput | string
     ngayKham?: DateTimeFieldUpdateOperationsInput | Date | string
+    ngayKetThuc?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     xa?: StringFieldUpdateOperationsInput | string
     diaDiem?: StringFieldUpdateOperationsInput | string
     bacSiKham?: NullableStringFieldUpdateOperationsInput | string | null
@@ -20130,6 +20175,7 @@ export namespace Prisma {
     id?: StringFieldUpdateOperationsInput | string
     coSoId?: StringFieldUpdateOperationsInput | string
     ngayKham?: DateTimeFieldUpdateOperationsInput | Date | string
+    ngayKetThuc?: NullableDateTimeFieldUpdateOperationsInput | Date | string | null
     xa?: StringFieldUpdateOperationsInput | string
     diaDiem?: StringFieldUpdateOperationsInput | string
     bacSiKham?: NullableStringFieldUpdateOperationsInput | string | null

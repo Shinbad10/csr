@@ -94,8 +94,13 @@ interface NguoiDung {
   tenDangNhap: string;
   trangThai: string;
   coSo?: { ten: string };
+  /** Email hiện tại: của lần gửi thư mời hoặc lần đổi email gần nhất */
+  email?: string | null;
   loiMoi?: LoiMoi | null;
 }
+
+/** Email hiện tại của tài khoản (bản cũ của API chỉ có email trong thư mời). */
+const emailCua = (u: NguoiDung): string => u.email || u.loiMoi?.email || "";
 
 interface Audit {
   id: number;
@@ -545,7 +550,7 @@ export default function QuanTriPage() {
         const matchName = u.hoTen.toLowerCase().includes(q);
         const matchMa = u.maNV.toLowerCase().includes(q);
         const matchUser = u.tenDangNhap.toLowerCase().includes(q);
-        const matchEmail = u.loiMoi?.email?.toLowerCase().includes(q);
+        const matchEmail = emailCua(u).toLowerCase().includes(q);
         if (!matchName && !matchMa && !matchUser && !matchEmail) return false;
       }
       return true;
@@ -956,7 +961,7 @@ export default function QuanTriPage() {
         size: 260,
         meta: { width: "32%" },
         cell: ({ row }) => {
-          const email = row.original.loiMoi?.email;
+          const email = emailCua(row.original);
           const ten = (row.original.hoTen || "").trim();
           const initials = ten.split(/\s+/).slice(-2).map((w) => w[0]).join("").toUpperCase() || "?";
           return (
@@ -1610,10 +1615,10 @@ export default function QuanTriPage() {
                             <span className="font-mono text-[var(--navy)]">@{u.tenDangNhap}</span>
                             <span>•</span>
                             <span>{u.coSo?.ten || "Toàn hệ thống"}</span>
-                            {loiMoi?.email && (
+                            {emailCua(u) && (
                               <>
                                 <span>•</span>
-                                <span className="text-[var(--ink)]">{loiMoi.email}</span>
+                                <span className="text-[var(--ink)]">{emailCua(u)}</span>
                               </>
                             )}
                           </div>
@@ -2062,7 +2067,7 @@ function InviteUserModal({
   onDone: () => void;
 }) {
   const { addToast } = useToast();
-  const [email, setEmail] = useState(user.loiMoi?.email || "");
+  const [email, setEmail] = useState(emailCua(user));
   const [capMatKhauMoi, setCapMatKhauMoi] = useState(true);
   const [matKhau, setMatKhau] = useState(generateTempPassword());
   const [sending, setSending] = useState(false);
@@ -2265,7 +2270,7 @@ function BulkInviteModal({
   const [emails, setEmails] = useState<Record<string, string>>(() => {
     const map: Record<string, string> = {};
     users.forEach((u) => {
-      map[u.maNV] = u.loiMoi?.email || "";
+      map[u.maNV] = emailCua(u);
     });
     return map;
   });
@@ -2605,7 +2610,7 @@ function UserModal({
   const [vaiTro, setVaiTro] = useState(initialRole);
   const [maNV, setMaNV] = useState(isEditing ? edit!.maNV : getNextMaNV(initialRole));
   const [hoTen, setHoTen] = useState(edit?.hoTen ?? "");
-  const [email, setEmail] = useState(edit?.loiMoi?.email ?? "");
+  const [email, setEmail] = useState(edit ? emailCua(edit) : "");
   const [guiEmail, setGuiEmail] = useState(!isEditing);
   const [coSoId, setCoSoId] = useState(edit?.coSoId ?? (isIT ? userCoSoId || "" : ""));
   const [tenDangNhap, setTenDangNhap] = useState(edit?.tenDangNhap ?? "");
@@ -2698,7 +2703,7 @@ function UserModal({
     setSaving(true);
     const finalCoSoId = vaiTro === "QuanLy" ? null : isIT ? userCoSoId || coSoId || null : coSoId || null;
     const body = isEditing
-      ? { hoTen: hoTen.trim(), vaiTro, coSoId: finalCoSoId, matKhau: matKhau.trim() || undefined }
+      ? { hoTen: hoTen.trim(), vaiTro, coSoId: finalCoSoId, matKhau: matKhau.trim() || undefined, email: email.trim().toLowerCase() }
       : {
           maNV: isEditing ? edit!.maNV : undefined,
           hoTen: hoTen.trim(),
@@ -2717,11 +2722,33 @@ function UserModal({
         body: JSON.stringify(body),
       });
       const d = await res.json();
-      setSaving(false);
       if (!res.ok) {
+        setSaving(false);
         setErr(d.error || "Lỗi cập nhật");
         return;
       }
+      // Sửa tài khoản + đặt mật khẩu mới + đã tick "Gửi email": gửi thư mời kèm mật khẩu vừa đặt
+      if (isEditing && guiEmail && email.trim() && matKhau.trim()) {
+        const r = await fetch(`/api/csr/nguoidung/${edit!.maNV}/moi`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: email.trim().toLowerCase(), capMatKhauMoi: true, matKhau: matKhau.trim() }),
+        }).catch(() => null);
+        const rd = r ? await r.json().catch(() => ({})) : {};
+        setSaving(false);
+        if (r?.ok) {
+          addToast({ type: "success", title: "Đã cập nhật & gửi email!", message: `Đã gửi thông tin đăng nhập tới ${email.trim()}.` });
+        } else {
+          addToast({
+            type: "error",
+            title: "Đã cập nhật tài khoản, nhưng chưa gửi được email",
+            message: rd.error || "Lỗi kết nối khi gửi email.",
+          });
+        }
+        onDone();
+        return;
+      }
+      setSaving(false);
       if (d.emailSent) {
         addToast({
           type: "success",

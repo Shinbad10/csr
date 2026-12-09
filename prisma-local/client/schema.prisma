@@ -57,6 +57,7 @@ model BuoiKham {
   coSoId      String
   coSo        CoSo           @relation(fields: [coSoId], references: [id], onUpdate: NoAction, onDelete: NoAction)
   ngayKham    DateTime
+  ngayKetThuc DateTime?
   xa          String
   diaDiem     String
   bacSiKham   String?

@@ -22,7 +22,7 @@ const chuanTen = (v?: string | null) => (v || "").replace(/\s+/g, " ").trim().to
  */
 async function chuanBi(id: string) {
   const prisma = getPrisma();
-  const bk = await prisma.buoiKham.findUnique({ where: { id }, select: { id: true, coSoId: true, bacSiKham: true, ngayKham: true, trangThai: true } });
+  const bk = await prisma.buoiKham.findUnique({ where: { id }, select: { id: true, coSoId: true, bacSiKham: true, ngayKham: true, ngayKetThuc: true, trangThai: true } });
   if (!bk) return { bk: null, doan: [] as string[], canDoi: [] as { id: string; bacSiChiDinh: string | null }[], bacSiMoi: null as string | null };
   const doan = parseDoctorList(bk.bacSiKham);
   const bacSiMoi = doan[0] || null;
@@ -65,7 +65,7 @@ export async function POST(_req: Request, { params }: { params: Promise<{ id: st
   const { bk, doan, canDoi, bacSiMoi } = data;
   if (!bk) return NextResponse.json({ error: "Không tìm thấy đợt khám" }, { status: 404 });
   // Chỉ cập nhật khi đợt CHƯA kết thúc (hôm nay hoặc sắp diễn ra)
-  if (phaseOf(bk.ngayKham).key === "DaKetThuc")
+  if (phaseOf(bk.ngayKham, bk.ngayKetThuc).key === "DaKetThuc")
     return NextResponse.json({ error: "Đợt khám đã kết thúc — không cập nhật bác sĩ khám hàng loạt được nữa" }, { status: 403 });
   if (dotBiKhoa(bk) && !duocSuaSauNgayKham(session.user.role))
     return NextResponse.json({ error: THONG_BAO_KHOA }, { status: 403 });

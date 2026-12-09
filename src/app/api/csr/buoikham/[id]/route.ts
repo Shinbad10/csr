@@ -4,7 +4,8 @@ import { authOptions, canAccessCoSo } from "@/lib/auth";
 import { getPrisma } from "@/lib/prisma";
 import { can } from "@/lib/permissions";
 import { broadcastEvent } from "@/lib/events";
-import { dotBiKhoa, duocSuaSauNgayKham, THONG_BAO_KHOA } from "@/lib/khoaSua";
+import { dotBiKhoa, duocSuaSauNgayKham, loiNgayKetThuc, THONG_BAO_KHOA } from "@/lib/khoaSua";
+import { ngayVN } from "@/lib/csr";
 import { audit } from "@/lib/audit";
 import { COSO_AN_TOAN } from "@/lib/safeSelect";
 import { DOT_KHAM_DA_XOA } from "@/lib/dotKham";
@@ -45,7 +46,7 @@ export async function PATCH(
   try {
     const { id } = await params;
     const body = await request.json();
-    const { xa, diaDiem, ghiChu, ngayKham, bacSiKham } = body;
+    const { xa, diaDiem, ghiChu, ngayKham, ngayKetThuc, bacSiKham } = body;
 
     const existing = await getPrisma().buoiKham.findUnique({ where: { id } });
     if (!existing || existing.trangThai === DOT_KHAM_DA_XOA)
@@ -62,6 +63,22 @@ export async function PATCH(
     if (diaDiem !== undefined) updateData.diaDiem = diaDiem;
     if (ghiChu !== undefined) updateData.ghiChu = ghiChu || null;
     if (ngayKham !== undefined) updateData.ngayKham = new Date(ngayKham);
+    if (ngayKham !== undefined || ngayKetThuc !== undefined) {
+      const batDau: Date = updateData.ngayKham ?? existing.ngayKham;
+      let ketThuc: Date;
+      if (ngayKetThuc) ketThuc = new Date(ngayKetThuc);
+      else if (ngayKetThuc !== undefined || !existing.ngayKetThuc) ketThuc = batDau; // xoá trống / đợt cũ = một ngày
+      else {
+        // Chỉ dời ngày khám: đợt một ngày thì ngày kết thúc dời theo; đợt nhiều ngày giữ số ngày
+        const soNgayCu = Math.round(
+          (Date.parse(ngayVN(existing.ngayKetThuc)) - Date.parse(ngayVN(existing.ngayKham))) / 86_400_000
+        );
+        ketThuc = new Date(batDau.getTime() + Math.max(0, soNgayCu) * 86_400_000);
+      }
+      const loiKetThuc = loiNgayKetThuc(batDau, ketThuc);
+      if (loiKetThuc) return NextResponse.json({ error: loiKetThuc }, { status: 400 });
+      updateData.ngayKetThuc = ketThuc;
+    }
     if (bacSiKham !== undefined) {
       const trimmed = bacSiKham?.trim() || null;
       if (!trimmed) return NextResponse.json({ error: "Vui lòng chọn ít nhất một bác sĩ khám cho đợt" }, { status: 400 });

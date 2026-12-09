@@ -67,7 +67,16 @@ export async function GET(request: Request) {
       if (!buoiKhamInfo) return NextResponse.json({ error: "Không tìm thấy đợt khám của cơ sở này" }, { status: 404 });
     }
 
-    const ngayKhamRange = gte || lte ? { ...(gte ? { gte } : {}), ...(lte ? { lte } : {}) } : null;
+    // Đợt có NGÀY nằm trong khoảng (chồng lấn): bắt đầu ≤ đến ngày VÀ ngày cuối ≥ từ ngày —
+    // đợt khám nhiều ngày vắt qua đầu khoảng vẫn được xuất. ngayKetThuc trống = đợt một ngày.
+    const dotTrongKhoang = gte || lte
+      ? {
+          AND: [
+            lte ? { ngayKham: { lte } } : {},
+            gte ? { OR: [{ ngayKetThuc: { gte } }, { ngayKetThuc: null, ngayKham: { gte } }] } : {},
+          ],
+        }
+      : null;
 
     const rows = await prisma.hoSoBenhNhan.findMany({
       where: {
@@ -76,7 +85,7 @@ export async function GET(request: Request) {
           { buoiKham: { coSoId } }, // hồ sơ và đợt khám cùng cơ sở: chặn dữ liệu lệch chéo cơ sở
           buoiKhamId ? { buoiKhamId } : {},
           trangThai ? { trangThai } : {},
-          ngayKhamRange ? { buoiKham: { ngayKham: ngayKhamRange } } : {},
+          dotTrongKhoang ? { buoiKham: dotTrongKhoang } : {},
           HOSO_CUA_DOT_CON_HIEU_LUC, // bỏ hồ sơ thuộc đợt khám đã xoá mềm
         ],
       },

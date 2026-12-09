@@ -16,7 +16,7 @@ import { can } from "@/lib/permissions";
 import { dotDaQuaNgay, dotBiKhoa, DOT_MO_KHOA } from "@/lib/khoaSua";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
-import { fmtDate, fmtBuoiKhamName, fmtBuoiKhamCode, phaseOf } from "@/lib/csr";
+import { fmtDate, fmtBuoiKhamName, fmtBuoiKhamCode, phaseOf, fmtKhoangNgayKham, ngayCuoiDot, soNgayDot } from "@/lib/csr";
 import { Field, DateField } from "@/components/csr/fields";
 import { DoctorMultiSelect, parseDoctorList, formatDoctorList } from "@/components/csr/DoctorAutocomplete";
 import BuoiKhamPatientsModal from "@/components/csr/BuoiKhamPatientsModal";
@@ -40,6 +40,8 @@ import type { ColumnDef } from "@tanstack/react-table";
 interface CoSo { id: string; ten: string }
 interface BuoiKham {
   id: string; coSo: CoSo; coSoId: string; ngayKham: string; xa: string; diaDiem: string;
+  /** Ngày cuối của đợt khám nhiều ngày; trống = một ngày (= ngayKham) */
+  ngayKetThuc?: string | null;
   bacSiKham?: string | null; ghiChu?: string | null; _count: { hoSo: number };
   /** "moKhoa" = Quản trị viên đã mở khoá đợt đã qua ngày cho sửa lại */
   trangThai?: string | null;
@@ -82,7 +84,7 @@ function JoinAction({
   canViewTamSoat?: boolean;
   onViewPatients?: (b: BuoiKham) => void;
 }) {
-  const p = phaseOf(b.ngayKham);
+  const p = phaseOf(b.ngayKham, b.ngayKetThuc);
   const w = block ? "flex-1 justify-center" : "";
 
   // Vai trò hành chính / quản lý không khám lâm sàng (như HCNS): ưu tiên xem DS tầm soát
@@ -222,7 +224,7 @@ function BuoiKhamRowActions({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [coords, setCoords] = useState<{ top?: number; bottom?: number; left: number } | null>(null);
-  const isEnded = phaseOf(b.ngayKham).key === "DaKetThuc";
+  const isEnded = phaseOf(b.ngayKham, b.ngayKetThuc).key === "DaKetThuc";
   const soCa = (b.stats?.nhomA ?? 0) + (b.stats?.nhomB ?? 0);
   const busy = exportingId === b.id || reconciling;
 
@@ -365,7 +367,7 @@ function BuoiKhamRowActions({
               </>
             )}
 
-            {canDelete && onToggleKhoa && dotDaQuaNgay(b.ngayKham) && (
+            {canDelete && onToggleKhoa && dotDaQuaNgay(b.ngayKham, b.ngayKetThuc) && (
               <>
                 <div className="my-1 border-t border-[var(--line-soft)]" />
                 {b.trangThai === DOT_MO_KHOA ? (
@@ -452,8 +454,8 @@ function Mat2Badge({ count, onClick }: { count: number; onClick?: () => void }) 
 }
 
 /** Badge trạng thái đợt: đang diễn ra = teal (sống), sắp tới = amber, đã xong = xám. */
-function PhaseBadge({ ngayKham, moKhoa }: { ngayKham: string; moKhoa?: boolean }) {
-  const p = phaseOf(ngayKham);
+function PhaseBadge({ ngayKham, ngayKetThuc, moKhoa }: { ngayKham: string; ngayKetThuc?: string | null; moKhoa?: boolean }) {
+  const p = phaseOf(ngayKham, ngayKetThuc);
   if (p.key === "DaKetThuc" && moKhoa)
     return (
       <span title="Quản trị viên đã mở khoá — người có quyền sửa lại được phiếu khám & đợt" className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11.5px] font-semibold whitespace-nowrap bg-[var(--amber-soft)] text-[var(--amber-deep)]">
@@ -472,6 +474,58 @@ function PhaseBadge({ ngayKham, moKhoa }: { ngayKham: string; moKhoa?: boolean }
       <span className={`w-[5px] h-[5px] rounded-full bg-current ${p.key === "DangDienRa" ? "animate-pulse" : ""}`} />
       {p.label}
     </span>
+  );
+}
+
+/** Khoá ngày YYYY-MM-DD theo giờ máy (khớp DateRangeFilter). */
+function khoaNgay(d?: Date | string | null): string {
+  if (!d) return "";
+  const x = new Date(d);
+  return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+}
+
+/** "07/12" — ngày/tháng có số 0 đứng trước. */
+function ngayThang(d?: Date | string | null): string {
+  if (!d) return "";
+  const x = new Date(d);
+  return `${String(x.getDate()).padStart(2, "0")}/${String(x.getMonth() + 1).padStart(2, "0")}`;
+}
+
+/**
+ * Ngày kết thúc khi đổi ngày khám: đợt đang là một ngày (hoặc chưa chọn) thì dời theo;
+ * đợt nhiều ngày giữ nguyên ngày cuối, trừ khi ngày khám mới vượt qua nó.
+ */
+function keoNgayKetThuc(ngayKhamCu: string, ketThuc: string, ngayKhamMoi: string): string {
+  if (!ketThuc || ketThuc <= ngayKhamCu || ketThuc < ngayKhamMoi) return ngayKhamMoi;
+  return ketThuc;
+}
+
+/** Hai ô Ngày khám | Ngày kết thúc. Ngày kết thúc mặc định = ngày khám; điểm khám nhiều ngày chọn ngày cuối. */
+function KhoangNgayDot({
+  ngayKham,
+  ngayKetThuc,
+  onNgayKham,
+  onNgayKetThuc,
+}: {
+  ngayKham: string;
+  ngayKetThuc: string;
+  onNgayKham: (v: string) => void;
+  onNgayKetThuc: (v: string) => void;
+}) {
+  const soNgay = ngayKham && ngayKetThuc > ngayKham ? soNgayDot(ngayKham, ngayKetThuc) : 1;
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <Field label="Ngày khám" required hint="Ngày bắt đầu khám">
+        <DateField value={ngayKham} onChange={onNgayKham} placeholder="dd/mm/yyyy" />
+      </Field>
+      <Field
+        label="Ngày kết thúc"
+        required
+        hint={soNgay > 1 ? `Khám ${soNgay} ngày liên tiếp` : "Khám nhiều ngày thì chọn ngày cuối"}
+      >
+        <DateField value={ngayKetThuc} onChange={onNgayKetThuc} min={ngayKham || undefined} placeholder="dd/mm/yyyy" />
+      </Field>
+    </div>
   );
 }
 
@@ -576,6 +630,7 @@ export default function BuoiKhamPage() {
 
   const [coSoId, setCoSoId] = useState("");
   const [ngayKham, setNgayKham] = useState(getTodayIso);
+  const [ngayKetThuc, setNgayKetThuc] = useState(getTodayIso);
   const [xa, setXa] = useState("");
   const [diaDiem, setDiaDiem] = useState("");
   const [bacSiKham, setBacSiKham] = useState("");
@@ -588,6 +643,7 @@ export default function BuoiKhamPage() {
   const [editDiaDiem, setEditDiaDiem] = useState("");
   const [editGhiChu, setEditGhiChu] = useState("");
   const [editNgayKham, setEditNgayKham] = useState("");
+  const [editNgayKetThuc, setEditNgayKetThuc] = useState("");
   const [editBacSiKham, setEditBacSiKham] = useState("");
   const [editSaving, setEditSaving] = useState(false);
   const [editErr, setEditErr] = useState("");
@@ -750,6 +806,7 @@ export default function BuoiKhamPage() {
 
   const openCreateModal = () => {
     setNgayKham(getTodayIso());
+    setNgayKetThuc(getTodayIso());
     setXa("");
     setDiaDiem("");
     setBacSiKham("");
@@ -763,6 +820,8 @@ export default function BuoiKhamPage() {
     setEditDiaDiem(b.diaDiem || "");
     setEditGhiChu(b.ghiChu || "");
     setEditNgayKham(b.ngayKham ? new Date(b.ngayKham).toISOString().slice(0, 10) : "");
+    const cuoi = ngayCuoiDot(b.ngayKham, b.ngayKetThuc);
+    setEditNgayKetThuc(cuoi ? new Date(cuoi).toISOString().slice(0, 10) : "");
     setEditBacSiKham(b.bacSiKham || "");
     setEditErr("");
     setEditModal(b);
@@ -783,6 +842,7 @@ export default function BuoiKhamPage() {
           diaDiem: editDiaDiem,
           ghiChu: editGhiChu,
           ngayKham: editNgayKham || undefined,
+          ngayKetThuc: editNgayKetThuc || editNgayKham || undefined,
           bacSiKham: editBacSiKham,
         }),
       });
@@ -829,11 +889,11 @@ export default function BuoiKhamPage() {
     try {
       const res = await fetch("/api/csr/buoikham", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ coSoId, ngayKham, xa, diaDiem, bacSiKham, ghiChu }),
+        body: JSON.stringify({ coSoId, ngayKham, ngayKetThuc: ngayKetThuc || ngayKham, xa, diaDiem, bacSiKham, ghiChu }),
       });
       const data = await res.json();
       if (!res.ok) { setErr(data.error || "Không thể tạo"); return; }
-      setOpen(false); setNgayKham(getTodayIso()); setXa(""); setDiaDiem(""); setBacSiKham(""); setGhiChu("");
+      setOpen(false); setNgayKham(getTodayIso()); setNgayKetThuc(getTodayIso()); setXa(""); setDiaDiem(""); setBacSiKham(""); setGhiChu("");
       addToast({ type: "success", title: "Đã tạo đợt khám", message: `Xã ${data.xa}` });
       load();
     } catch { setErr("Mất kết nối máy chủ"); }
@@ -869,7 +929,7 @@ export default function BuoiKhamPage() {
   const countsByStatus = useMemo(() => {
     const counts = { ALL: list.length, DangDienRa: 0, SapDienRa: 0, DaKetThuc: 0 };
     list.forEach((b) => {
-      const p = phaseOf(b.ngayKham).key;
+      const p = phaseOf(b.ngayKham, b.ngayKetThuc).key;
       if (p === "DangDienRa") counts.DangDienRa++;
       else if (p === "SapDienRa") counts.SapDienRa++;
       else if (p === "DaKetThuc") counts.DaKetThuc++;
@@ -881,17 +941,18 @@ export default function BuoiKhamPage() {
   const filtered = useMemo(() => {
     return list.filter((b) => {
       if (statusFilter !== "ALL") {
-        if (phaseOf(b.ngayKham).key !== statusFilter) return false;
+        if (phaseOf(b.ngayKham, b.ngayKetThuc).key !== statusFilter) return false;
       }
       if (doctorFilter !== "ALL") {
         if (!b.bacSiKham || !parseDoctorList(b.bacSiKham).includes(doctorFilter)) return false;
       }
       if (range.from || range.to) {
         if (!b.ngayKham) return false;
-        const d = new Date(b.ngayKham);
-        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-        if (range.from && key < range.from) return false;
-        if (range.to && key > range.to) return false;
+        // Đợt nhiều ngày: giữ lại nếu có ít nhất một ngày khám nằm trong khoảng (chồng lấn)
+        const batDau = khoaNgay(b.ngayKham);
+        const cuoi = khoaNgay(ngayCuoiDot(b.ngayKham, b.ngayKetThuc));
+        if (range.from && cuoi < range.from) return false;
+        if (range.to && batDau > range.to) return false;
       }
       if (groupFilter === "HAS_A") {
         if ((b.stats?.nhomA ?? 0) <= 0) return false;
@@ -931,7 +992,7 @@ export default function BuoiKhamPage() {
       const soBN = b._count?.hoSo ?? 0;
       const ok = await confirm({
         title: "Xoá đợt khám?",
-        message: `Đợt khám ${fmtBuoiKhamName(b)} ngày ${fmtDate(b.ngayKham)} sẽ chuyển sang trạng thái "Đã xoá" và bị ẩn khỏi danh sách đợt khám, bảng điều khiển, báo cáo.${
+        message: `Đợt khám ${fmtBuoiKhamName(b)} ngày ${fmtKhoangNgayKham(b.ngayKham, b.ngayKetThuc)} sẽ chuyển sang trạng thái "Đã xoá" và bị ẩn khỏi danh sách đợt khám, bảng điều khiển, báo cáo.${
           soBN > 0 ? `\n${soBN} hồ sơ bệnh nhân trong đợt cũng sẽ bị ẩn theo.` : ""
         }`,
         note: "Dữ liệu không bị xoá vĩnh viễn — cần khôi phục thì liên hệ quản trị hệ thống.",
@@ -992,8 +1053,8 @@ export default function BuoiKhamPage() {
       const ok = await confirm({
         title: moKhoa ? "Mở khoá đợt khám?" : "Khoá lại đợt khám?",
         message: moKhoa
-          ? `Đợt ${fmtBuoiKhamName(b)} ngày ${fmtDate(b.ngayKham)} đã qua ngày. Mở khoá để người có quyền sửa lại phiếu khám, tiếp nhận thêm và sửa thông tin đợt.`
-          : `Khoá lại đợt ${fmtBuoiKhamName(b)} ngày ${fmtDate(b.ngayKham)} — sau đó chỉ Quản trị viên sửa được phiếu khám & thông tin đợt.`,
+          ? `Đợt ${fmtBuoiKhamName(b)} ngày ${fmtKhoangNgayKham(b.ngayKham, b.ngayKetThuc)} đã qua ngày. Mở khoá để người có quyền sửa lại phiếu khám, tiếp nhận thêm và sửa thông tin đợt.`
+          : `Khoá lại đợt ${fmtBuoiKhamName(b)} ngày ${fmtKhoangNgayKham(b.ngayKham, b.ngayKetThuc)} — sau đó chỉ Quản trị viên sửa được phiếu khám & thông tin đợt.`,
         note: moKhoa ? "Nhớ khoá lại sau khi chỉnh sửa xong." : undefined,
         confirmLabel: moKhoa ? "Mở khoá" : "Khoá lại",
         cancelLabel: "Huỷ",
@@ -1070,12 +1131,23 @@ export default function BuoiKhamPage() {
       {
         id: "ngayKham",
         header: "Ngày khám",
-        size: 104,
+        size: 112,
         enableColumnFilter: false,
         accessorFn: (row) => (row.ngayKham ? new Date(row.ngayKham).getTime() : 0),
-        cell: ({ row }) => (
-          <span className="font-mono text-[12px] text-[var(--ink)] font-semibold tabular-nums">{fmtDate(row.original.ngayKham)}</span>
-        ),
+        cell: ({ row }) => {
+          const b = row.original;
+          const soNgay = soNgayDot(b.ngayKham, b.ngayKetThuc);
+          return (
+            <div className="leading-tight" title={soNgay > 1 ? `Khám ${soNgay} ngày: ${fmtKhoangNgayKham(b.ngayKham, b.ngayKetThuc)}` : undefined}>
+              <span className="font-mono text-[12px] text-[var(--ink)] font-semibold tabular-nums">{fmtDate(b.ngayKham)}</span>
+              {soNgay > 1 && (
+                <div className="mt-0.5 text-[11px] text-[var(--mute)] whitespace-nowrap">
+                  đến <span className="font-mono tabular-nums">{ngayThang(ngayCuoiDot(b.ngayKham, b.ngayKetThuc))}</span> · {soNgay} ngày
+                </div>
+              )}
+            </div>
+          );
+        },
       },
       {
         id: "bacSi",
@@ -1172,8 +1244,8 @@ export default function BuoiKhamPage() {
         header: "Trạng thái",
         size: 128,
         enableColumnFilter: false,
-        accessorFn: (row) => phaseOf(row.ngayKham).key,
-        cell: ({ row }) => <PhaseBadge ngayKham={row.original.ngayKham} moKhoa={row.original.trangThai === DOT_MO_KHOA} />,
+        accessorFn: (row) => phaseOf(row.ngayKham, row.ngayKetThuc).key,
+        cell: ({ row }) => <PhaseBadge ngayKham={row.original.ngayKham} ngayKetThuc={row.original.ngayKetThuc} moKhoa={row.original.trangThai === DOT_MO_KHOA} />,
       },
       {
         id: "actions",
@@ -1351,7 +1423,7 @@ export default function BuoiKhamPage() {
                     <div className="py-16 text-center text-[var(--mute)] text-[13px]">Không tìm thấy đợt khám nào phù hợp bộ lọc.</div>
                   ) : (
                     rows.map((b) => {
-                      const isOngoing = phaseOf(b.ngayKham).key === "DangDienRa";
+                      const isOngoing = phaseOf(b.ngayKham, b.ngayKetThuc).key === "DangDienRa";
                       const name = fmtBuoiKhamName(b);
                       const place = b.diaDiem && b.diaDiem.trim() !== name ? b.diaDiem : "";
                       const docs = parseDoctorList(b.bacSiKham);
@@ -1371,7 +1443,7 @@ export default function BuoiKhamPage() {
                               <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-[11px] text-[var(--mute)]">
                                 <span className="font-mono font-bold text-[var(--navy)]">{fmtBuoiKhamCode(b.id)}</span>
                                 <span className="text-[var(--mute-soft)]">·</span>
-                                <span className="font-mono tabular-nums">{fmtDate(b.ngayKham)}</span>
+                                <span className="font-mono tabular-nums">{fmtKhoangNgayKham(b.ngayKham, b.ngayKetThuc)}</span>
                                 {docs.length > 0 && (
                                   <>
                                     <span className="text-[var(--mute-soft)]">·</span>
@@ -1386,7 +1458,7 @@ export default function BuoiKhamPage() {
                                 </div>
                               )}
                             </div>
-                            <PhaseBadge ngayKham={b.ngayKham} moKhoa={b.trangThai === DOT_MO_KHOA} />
+                            <PhaseBadge ngayKham={b.ngayKham} ngayKetThuc={b.ngayKetThuc} moKhoa={b.trangThai === DOT_MO_KHOA} />
                           </div>
 
                           {/* Dải số liệu */}
@@ -1463,7 +1535,7 @@ export default function BuoiKhamPage() {
             {/* Desktop: DataTable */}
             <div className="hidden md:flex flex-col flex-1 min-h-0">
               <DataTable<BuoiKham>
-                rowClassName={(b) => (phaseOf(b.ngayKham).key === "DangDienRa" ? "bg-[var(--teal-softer)]" : undefined)}
+                rowClassName={(b) => (phaseOf(b.ngayKham, b.ngayKetThuc).key === "DangDienRa" ? "bg-[var(--teal-softer)]" : undefined)}
                 emptyIcon={CalendarDays}
                 emptyTitle="Không tìm thấy đợt khám nào phù hợp bộ lọc"
               />
@@ -1512,14 +1584,16 @@ export default function BuoiKhamPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Ngày khám" required hint="Chọn ngày tổ chức">
-              <DateField value={ngayKham} onChange={setNgayKham} placeholder="dd/mm/yyyy" />
-            </Field>
-            <Field label="Xã / phường" required hint="Địa bàn tiếp nhận">
-              <input value={xa} onChange={(e) => setXa(e.target.value)} required className="input-field h-10" placeholder="VD: Vĩnh Thạnh" />
-            </Field>
-          </div>
+          <KhoangNgayDot
+            ngayKham={ngayKham}
+            ngayKetThuc={ngayKetThuc}
+            onNgayKham={(v) => { setNgayKetThuc((kt) => keoNgayKetThuc(ngayKham, kt, v)); setNgayKham(v); }}
+            onNgayKetThuc={setNgayKetThuc}
+          />
+
+          <Field label="Xã / phường" required hint="Địa bàn tiếp nhận">
+            <input value={xa} onChange={(e) => setXa(e.target.value)} required className="input-field h-10" placeholder="VD: Vĩnh Thạnh" />
+          </Field>
 
           <Field label="Địa điểm khám (= Điểm khám trên phiếu)" required hint="In trên phiếu khám của bệnh nhân">
             <input value={diaDiem} onChange={(e) => setDiaDiem(e.target.value)} required className="input-field h-10" placeholder="VD: Trạm y tế / UBND xã…" />
@@ -1566,14 +1640,16 @@ export default function BuoiKhamPage() {
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Field label="Ngày khám" required hint="Cập nhật ngày tổ chức">
-              <DateField value={editNgayKham} onChange={setEditNgayKham} placeholder="dd/mm/yyyy" />
-            </Field>
-            <Field label="Xã / phường" required hint="Địa bàn tiếp nhận">
-              <input value={editXa} onChange={(e) => setEditXa(e.target.value)} required className="input-field h-10" placeholder="VD: Vĩnh Thạnh" />
-            </Field>
-          </div>
+          <KhoangNgayDot
+            ngayKham={editNgayKham}
+            ngayKetThuc={editNgayKetThuc}
+            onNgayKham={(v) => { setEditNgayKetThuc((kt) => keoNgayKetThuc(editNgayKham, kt, v)); setEditNgayKham(v); }}
+            onNgayKetThuc={setEditNgayKetThuc}
+          />
+
+          <Field label="Xã / phường" required hint="Địa bàn tiếp nhận">
+            <input value={editXa} onChange={(e) => setEditXa(e.target.value)} required className="input-field h-10" placeholder="VD: Vĩnh Thạnh" />
+          </Field>
 
           <Field label="Địa điểm khám" required hint="In trên phiếu khám">
             <input value={editDiaDiem} onChange={(e) => setEditDiaDiem(e.target.value)} required className="input-field h-10" placeholder="VD: Trạm y tế..." />

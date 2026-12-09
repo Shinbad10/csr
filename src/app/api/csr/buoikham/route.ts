@@ -12,6 +12,7 @@ import { latestDoiChieuMap } from "@/lib/hisReconcile";
 
 import { COSO_AN_TOAN } from "@/lib/safeSelect";
 import { DOT_CON_HIEU_LUC } from "@/lib/dotKham";
+import { loiNgayKetThuc } from "@/lib/khoaSua";
 export async function GET(request: Request) {
   const session = await getServerSession(authOptions);
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -210,9 +211,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Bạn không có quyền tạo buổi khám" }, { status: 403 });
 
   try {
-    const { coSoId, ngayKham, xa, diaDiem, bacSiKham, ghiChu } = await request.json();
+    const { coSoId, ngayKham, ngayKetThuc, xa, diaDiem, bacSiKham, ghiChu } = await request.json();
     if (!coSoId || !ngayKham || !xa || !diaDiem)
       return NextResponse.json({ error: "Thiếu thông tin bắt buộc (cơ sở, ngày, xã, địa điểm)" }, { status: 400 });
+    // Ngày kết thúc mặc định = ngày khám (đợt một ngày); điểm khám nhiều ngày chọn ngày cuối
+    const ketThuc = ngayKetThuc || ngayKham;
+    const loiKetThuc = loiNgayKetThuc(ngayKham, ketThuc);
+    if (loiKetThuc) return NextResponse.json({ error: loiKetThuc }, { status: 400 });
     if (!String(bacSiKham || "").split(/[,;\n]+/).some((x: string) => x.trim()))
       return NextResponse.json({ error: "Vui lòng chọn ít nhất một bác sĩ khám cho đợt" }, { status: 400 });
     if (!canAccessCoSo(session, coSoId))
@@ -258,7 +263,7 @@ export async function POST(request: Request) {
     }
 
     const data = await getPrisma().buoiKham.create({
-      data: { id, coSoId, ngayKham: new Date(ngayKham), xa, diaDiem, bacSiKham: trimmedBacSi, ghiChu: ghiChu || null, nguoiTao: session.user.id },
+      data: { id, coSoId, ngayKham: new Date(ngayKham), ngayKetThuc: new Date(ketThuc), xa, diaDiem, bacSiKham: trimmedBacSi, ghiChu: ghiChu || null, nguoiTao: session.user.id },
       include: { coSo: COSO_AN_TOAN, _count: { select: { hoSo: true } } },
     });
 

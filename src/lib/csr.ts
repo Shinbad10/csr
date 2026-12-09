@@ -488,18 +488,60 @@ export const daysUntil = (iso?: Date | string | null): number | null => {
   return Math.round((target - today) / 86_400_000);
 };
 
-export const phaseOf = (ngayKham?: Date | string | null): { key: BuoiKhamPhase; label: string; cls: string; hint: string } => {
+/**
+ * Trạng thái đợt theo khoảng [ngày khám, ngày kết thúc]. Đợt khám nhiều ngày (một điểm khám 2–3 ngày) vẫn
+ * "Đang diễn ra" tới hết ngày kết thúc; ngayKetThuc trống (đợt cũ) = chỉ một ngày = ngày khám.
+ */
+export const phaseOf = (
+  ngayKham?: Date | string | null,
+  ngayKetThuc?: Date | string | null
+): { key: BuoiKhamPhase; label: string; cls: string; hint: string } => {
   const d = daysUntil(ngayKham);
-  if (d === 0) return { key: "DangDienRa", label: "Đang diễn ra", cls: "bg-[var(--teal-soft)] text-[var(--teal-deep)] border-[var(--teal)]", hint: "Khám hôm nay" };
+  // Ngày kết thúc trước ngày khám (dữ liệu sai) thì coi như đợt một ngày
+  const dEnd = d == null ? null : Math.max(d, daysUntil(ngayKetThuc) ?? d);
   if (d != null && d > 0) return {
     key: "SapDienRa", label: "Sắp diễn ra", cls: "bg-[var(--navy-50)] text-[var(--navy)] border-[var(--navy-100)]",
     hint: d === 1 ? "Khám vào ngày mai" : `Còn ${d} ngày nữa mới tới ngày khám`,
   };
+  if (d != null && dEnd != null && dEnd >= 0) {
+    const tong = dEnd - d + 1;
+    return {
+      key: "DangDienRa", label: "Đang diễn ra", cls: "bg-[var(--teal-soft)] text-[var(--teal-deep)] border-[var(--teal)]",
+      hint: tong > 1 ? `Ngày ${1 - d}/${tong} của đợt khám${dEnd === 0 ? " — hôm nay là ngày cuối" : ""}` : "Khám hôm nay",
+    };
+  }
   return {
     key: "DaKetThuc", label: "Đã kết thúc", cls: "bg-[var(--surface-hover)] text-[var(--mute)] border-[var(--line)]",
-    hint: d == null ? "Chưa có ngày khám" : `Đã qua ${Math.abs(d)} ngày`,
+    hint: dEnd == null ? "Chưa có ngày khám" : `Đã qua ${Math.abs(dEnd)} ngày`,
   };
 };
+
+/** Ngày cuối của đợt: ngày kết thúc nếu có và không trước ngày khám, không thì chính ngày khám. */
+export function ngayCuoiDot(ngayKham?: Date | string | null, ngayKetThuc?: Date | string | null): Date | string | null | undefined {
+  if (!ngayKetThuc || !ngayKham) return ngayKham;
+  return new Date(ngayKetThuc).getTime() >= new Date(ngayKham).getTime() ? ngayKetThuc : ngayKham;
+}
+
+/** "05/12/2026" (một ngày) hoặc "05/12 → 07/12/2026" / "30/12/2026 → 02/01/2027" (nhiều ngày). */
+export function fmtKhoangNgayKham(ngayKham?: Date | string | null, ngayKetThuc?: Date | string | null): string {
+  const a = fmtDate(ngayKham);
+  const cuoi = ngayCuoiDot(ngayKham, ngayKetThuc);
+  const b = fmtDate(cuoi);
+  if (!ngayKham || !cuoi || a === b) return a;
+  const x = new Date(ngayKham);
+  const y = new Date(cuoi);
+  const dm = (d: Date) => `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return x.getFullYear() === y.getFullYear()
+    ? `${dm(x)} → ${dm(y)}/${y.getFullYear()}`
+    : `${dm(x)}/${x.getFullYear()} → ${dm(y)}/${y.getFullYear()}`;
+}
+
+/** Số ngày của đợt (tính cả hai đầu). */
+export function soNgayDot(ngayKham?: Date | string | null, ngayKetThuc?: Date | string | null): number {
+  const a = daysUntil(ngayKham);
+  const b = daysUntil(ngayCuoiDot(ngayKham, ngayKetThuc));
+  return a == null || b == null ? 1 : Math.max(1, b - a + 1);
+}
 export const fmtTime = (iso?: Date | string | null) =>
   iso ? new Date(iso).toLocaleString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 export const fmtBuoiKhamName = (b?: { ghiChu?: string | null; diaDiem?: string | null; xa?: string | null } | null): string => {

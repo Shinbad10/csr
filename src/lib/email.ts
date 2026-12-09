@@ -11,6 +11,8 @@ import { randomInt } from "crypto";
 
 /** Hành động ghi vào AuditLog cho mỗi lần gửi thư mời — danh sách tài khoản đọc lại để hiện trạng thái. */
 export const HANH_DONG_MOI = "gui_email_moi";
+/** Hành động ghi vào AuditLog khi Quản trị viên đổi email của tài khoản mà không gửi thư mời. */
+export const HANH_DONG_DOI_EMAIL = "doi_email";
 
 export interface EmailConfig {
   enabled: boolean;

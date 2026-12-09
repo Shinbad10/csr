@@ -155,6 +155,7 @@ exports.Prisma.BuoiKhamScalarFieldEnum = {
   id: 'id',
   coSoId: 'coSoId',
   ngayKham: 'ngayKham',
+  ngayKetThuc: 'ngayKetThuc',
   xa: 'xa',
   diaDiem: 'diaDiem',
   bacSiKham: 'bacSiKham',

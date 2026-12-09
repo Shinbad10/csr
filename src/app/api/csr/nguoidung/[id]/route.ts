@@ -5,6 +5,7 @@ import { getPrisma } from "@/lib/prisma";
 import { can } from "@/lib/permissions";
 import { audit } from "@/lib/audit";
 import bcrypt from "bcryptjs";
+import { HANH_DONG_MOI, HANH_DONG_DOI_EMAIL } from "@/lib/email";
 
 export async function PUT(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getServerSession(authOptions);
@@ -41,6 +42,24 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       }
       if (b.trangThai) data.trangThai = b.trangThai;
     }
+
+    // Email không có cột riêng: lưu thành một dòng AuditLog "đổi email"; danh sách lấy email của bản ghi mới nhất
+    let emailMoi: string | null = null;
+    if ((isMaster || isIT) && typeof b.email === "string") {
+      const e = b.email.trim().toLowerCase();
+      if (e && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))
+        return NextResponse.json({ error: "Địa chỉ email không hợp lệ" }, { status: 400 });
+      const truoc = await getPrisma().auditLog.findFirst({
+        where: { bang: "NguoiDungCSR", banGhiId: id, hanhDong: { in: [HANH_DONG_MOI, HANH_DONG_DOI_EMAIL] } },
+        orderBy: { thoiDiem: "desc" },
+        select: { thayDoi: true },
+      });
+      let emailCu = "";
+      try {
+        emailCu = String(JSON.parse(truoc?.thayDoi || "{}").email || "").toLowerCase();
+      } catch {}
+      if (e !== emailCu) emailMoi = e;
+    }
     if (b.matKhau) {
       if (id === "admin") {
         return NextResponse.json({ error: "Tài khoản admin mặc định không thể đổi mật khẩu tại đây" }, { status: 400 });
@@ -53,10 +72,21 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       }
       data.matKhauHash = await bcrypt.hash(b.matKhau, 10);
     }
-    if (Object.keys(data).length === 0) {
+    if (Object.keys(data).length === 0 && emailMoi === null) {
       return NextResponse.json({ error: "Không có dữ liệu hợp lệ để cập nhật" }, { status: 400 });
     }
-    await getPrisma().nguoiDungCSR.update({ where: { maNV: id }, data });
+    if (Object.keys(data).length) await getPrisma().nguoiDungCSR.update({ where: { maNV: id }, data });
+    if (emailMoi !== null) {
+      await getPrisma().auditLog.create({
+        data: {
+          bang: "NguoiDungCSR",
+          banGhiId: id,
+          hanhDong: HANH_DONG_DOI_EMAIL,
+          nguoiDung: session.user.id,
+          thayDoi: JSON.stringify({ email: emailMoi, nguoiDoi: session.user.name || session.user.id }),
+        },
+      });
+    }
     await audit(session.user.id, "NguoiDungCSR", id, "sua", { ...b, matKhau: b.matKhau ? "***" : undefined, oldPassword: b.oldPassword ? "***" : undefined });
     return NextResponse.json({ ok: true });
   } catch (e) {

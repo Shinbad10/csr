@@ -58,6 +58,7 @@ model BuoiKham {
   coSoId      String
   coSo        CoSo           @relation(fields: [coSoId], references: [id], onUpdate: NoAction, onDelete: NoAction)
   ngayKham    DateTime
+  ngayKetThuc DateTime?      // Ngày cuối của đợt (một điểm khám nhiều ngày). NULL = chỉ 1 ngày = ngayKham
   xa          String
   diaDiem     String         // = "Điểm khám" trên phiếu sàng lọc
   bacSiKham   String?        // Bác sỹ cho chỉ định của cả đợt khám (áp cho mọi hồ sơ)

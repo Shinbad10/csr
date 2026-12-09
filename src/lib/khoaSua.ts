@@ -7,18 +7,41 @@
 import { can } from "./permissions";
 import { ngayVN } from "./csr";
 
-/** Đợt khám đã qua ngày (so theo ngày giờ Việt Nam, không phụ thuộc múi giờ máy chủ). */
-export function dotDaQuaNgay(ngayKham?: Date | string | null): boolean {
+/**
+ * Đợt khám đã qua ngày (so theo ngày giờ Việt Nam, không phụ thuộc múi giờ máy chủ).
+ * Đợt khám nhiều ngày: tính theo NGÀY KẾT THÚC — còn trong khoảng thì vẫn khám / sửa phiếu bình thường.
+ */
+export function dotDaQuaNgay(ngayKham?: Date | string | null, ngayKetThuc?: Date | string | null): boolean {
   const nk = ngayVN(ngayKham);
-  return !!nk && nk < ngayVN(new Date());
+  const kt = ngayVN(ngayKetThuc);
+  const cuoi = kt && kt > nk ? kt : nk;
+  return !!cuoi && cuoi < ngayVN(new Date());
+}
+
+/** Đợt khám nhiều ngày dài tối đa bao nhiêu ngày — chặn gõ nhầm năm khiến đợt không bao giờ khoá. */
+export const SO_NGAY_DOT_TOI_DA = 31;
+
+/** Lỗi của ngày kết thúc so với ngày khám (so theo ngày Việt Nam), hoặc null nếu hợp lệ. */
+export function loiNgayKetThuc(ngayKham: Date | string, ngayKetThuc: Date | string): string | null {
+  const a = ngayVN(ngayKham);
+  const b = ngayVN(ngayKetThuc);
+  if (!a) return "Ngày khám không hợp lệ";
+  if (!b) return "Ngày kết thúc không hợp lệ";
+  if (b < a) return "Ngày kết thúc không được trước ngày khám";
+  const soNgay = Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000) + 1;
+  if (soNgay > SO_NGAY_DOT_TOI_DA)
+    return `Một đợt khám kéo dài tối đa ${SO_NGAY_DOT_TOI_DA} ngày — kiểm tra lại ngày kết thúc`;
+  return null;
 }
 
 /** BuoiKham.trangThai khi Quản trị viên mở khoá đợt đã qua ngày cho người có quyền sửa lại. */
 export const DOT_MO_KHOA = "moKhoa";
 
 /** Đợt đang bị khoá sửa: đã qua ngày VÀ chưa được Quản trị viên mở khoá. */
-export function dotBiKhoa(bk?: { ngayKham?: Date | string | null; trangThai?: string | null } | null): boolean {
-  return !!bk && dotDaQuaNgay(bk.ngayKham) && bk.trangThai !== DOT_MO_KHOA;
+export function dotBiKhoa(
+  bk?: { ngayKham?: Date | string | null; ngayKetThuc?: Date | string | null; trangThai?: string | null } | null
+): boolean {
+  return !!bk && dotDaQuaNgay(bk.ngayKham, bk.ngayKetThuc) && bk.trangThai !== DOT_MO_KHOA;
 }
 
 /** Quản trị viên (IT) và Quản lý toàn hệ thống được sửa dữ liệu khám đã qua ngày. */

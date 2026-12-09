@@ -5,7 +5,7 @@ import { getPrisma } from "@/lib/prisma";
 import { can } from "@/lib/permissions";
 import { audit } from "@/lib/audit";
 import bcrypt from "bcryptjs";
-import { HANH_DONG_MOI } from "@/lib/email";
+import { HANH_DONG_MOI, HANH_DONG_DOI_EMAIL } from "@/lib/email";
 
 async function generateUniqueMaNV(prisma: any, role: string, coSoId?: string | null): Promise<string> {
   if (role === "BacSi") {
@@ -69,29 +69,35 @@ export async function GET() {
       orderBy: { maNV: "asc" },
     });
 
-    // Lần gửi thư mời gần nhất của từng tài khoản (lưu trong AuditLog - không cần cột email riêng)
+    // Lần gửi thư mời gần nhất + lần đổi email gần nhất của từng tài khoản (lưu trong AuditLog - không cần cột email riêng)
     const logs = await prisma.auditLog
       .findMany({
-        where: { bang: "NguoiDungCSR", hanhDong: HANH_DONG_MOI, banGhiId: { in: data.map((u) => u.maNV) } },
+        where: { bang: "NguoiDungCSR", hanhDong: { in: [HANH_DONG_MOI, HANH_DONG_DOI_EMAIL] }, banGhiId: { in: data.map((u) => u.maNV) } },
         orderBy: { thoiDiem: "desc" },
-        select: { banGhiId: true, thoiDiem: true, thayDoi: true },
+        select: { banGhiId: true, hanhDong: true, thoiDiem: true, thayDoi: true },
       })
       .catch(() => []);
     const loiMoi = new Map<string, { thoiDiem: string; email: string; ok: boolean; loi?: string; soLan: number }>();
+    /** Email hiện tại = email của bản ghi mới nhất (thư mời hoặc đổi email) */
+    const emailMoiNhat = new Map<string, string>();
     for (const l of logs) {
+      let d: { email?: string; ok?: boolean; loi?: string } = {};
+      try {
+        d = JSON.parse(l.thayDoi || "{}");
+      } catch {}
+      if (!emailMoiNhat.has(l.banGhiId)) emailMoiNhat.set(l.banGhiId, d.email || "");
+      if (l.hanhDong !== HANH_DONG_MOI) continue;
       const cur = loiMoi.get(l.banGhiId);
       if (cur) {
         cur.soLan++;
         continue;
       }
-      let d: { email?: string; ok?: boolean; loi?: string } = {};
-      try {
-        d = JSON.parse(l.thayDoi || "{}");
-      } catch {}
       loiMoi.set(l.banGhiId, { thoiDiem: l.thoiDiem.toISOString(), email: d.email || "", ok: !!d.ok, loi: d.loi, soLan: 1 });
     }
 
-    return NextResponse.json(data.map((u) => ({ ...u, loiMoi: loiMoi.get(u.maNV) ?? null })));
+    return NextResponse.json(
+      data.map((u) => ({ ...u, email: emailMoiNhat.get(u.maNV) || null, loiMoi: loiMoi.get(u.maNV) ?? null }))
+    );
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Lỗi" }, { status: 500 });
   }
