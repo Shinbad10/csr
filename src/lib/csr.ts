@@ -90,7 +90,8 @@ export const THI_LUC = ["", "20/20", "20/25", "20/30", "20/40", "20/50", "20/60"
  * Phân loại Nhóm CSR chuẩn cho bệnh nhân (theo quy tắc nghiệp vụ CSR chuẩn hóa):
  * - Có bệnh lý (hasPathology): bệnh nhân có chẩn đoán/khuyến nghị/hướng xử trí/bệnh lý bất thường.
  * - Nhóm A: Có chỉ định và đã đồng ý/chốt mổ (nhom === 'A', xacNhanDieuTri === true, hoặc trạng thái thuộc [NhomA, DaNhacLich, DaDonVien, DaMoHauPhau]).
- * - Nhóm B: Có chỉ định/bệnh lý nhưng chưa đồng ý hoặc theo dõi (hasPathology && !isNhomA).
+ * - Nhóm B: có chỉ định mổ nhưng chưa đồng ý (xem classifyCSRNhom).
+ */
 /**
  * Phân định thời điểm phẫu thuật so với ngày khám tầm soát CSR:
  * - isDaMo: Mổ trong hoặc sau đợt khám tầm soát (tính vào chỉ số hiệu quả CSR)
@@ -312,7 +313,8 @@ export function checkSurgeryTiming(
  * Phân loại Nhóm CSR chuẩn cho bệnh nhân (theo quy tắc nghiệp vụ CSR chuẩn hóa):
  * - Có bệnh lý (hasPathology): bệnh nhân có chẩn đoán/khuyến nghị/hướng xử trí/bệnh lý bất thường.
  * - Nhóm A: Có chỉ định và đã đồng ý/chốt mổ (nhom === 'A', xacNhanDieuTri === true, hoặc trạng thái thuộc [NhomA, DaNhacLich, DaDonVien, DaMoHauPhau]).
- * - Nhóm B: Có chỉ định/bệnh lý nhưng chưa đồng ý hoặc theo dõi (hasPathology && !isNhomA).
+ * - Nhóm B: CÓ CHỈ ĐỊNH MỔ nhưng chưa đồng ý (hướng xử trí "Phẫu thuật" mà chưa chốt A).
+ *   Ca có bệnh lý nhưng không chỉ định mổ (khô mắt, theo dõi, điều trị khác…) không thuộc A/B.
  * - Đã mổ (isDaMo): Mổ sau ngày tầm soát (thuộc hiệu quả CSR). Mổ trước ngày khám được gắn cờ isDaMoTruoc.
  */
 export function classifyCSRNhom(h: {
@@ -382,7 +384,12 @@ export function classifyCSRNhom(h: {
     h.trangThai === "DaDonVien" ||
     h.trangThai === "DaMoHauPhau";
 
-  const isNhomB = !isNhomA;
+  // A/B chỉ áp dụng cho ca có chỉ định mổ. Hướng xử trí (phiếu sàng lọc) quyết định nếu đã ghi;
+  // hồ sơ cũ chưa có hướng xử trí thì dựa vào khuyến nghị / trạng thái / nhóm đã phân.
+  const coChiDinhMo = h.huongXuTri
+    ? h.huongXuTri === "Phẫu thuật"
+    : h.khuyenNghi === "Phẫu thuật" || h.nhom === "B" || h.trangThai === "CoChiDinhMo" || h.trangThai === "NhomB";
+  const isNhomB = !isNhomA && coChiDinhMo;
 
   return { hasPathology: true, isNhomA, isNhomB, isDaMo, isDaMoTruoc, isDaDen, isDenKhongMo };
 }

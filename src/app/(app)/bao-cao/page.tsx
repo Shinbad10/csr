@@ -406,8 +406,8 @@ function BaoCaoSkeleton() {
               onClick={() =>
                 openDetail({
                   type: "kpi_nhomB",
-                  title: "Danh sách Bệnh nhân Nhóm B (Chưa đồng ý / Theo dõi)",
-                  subtitle: "Có chỉ định nhưng chưa đồng ý phẫu thuật hoặc cần theo dõi",
+                  title: "Danh sách Bệnh nhân Nhóm B (Chỉ định mổ, chưa đồng ý)",
+                  subtitle: "Có chỉ định phẫu thuật nhưng bệnh nhân chưa đồng ý mổ",
                   icon: Activity,
                 })
               }
@@ -416,7 +416,7 @@ function BaoCaoSkeleton() {
             >
               <div className="flex items-center justify-between">
                 <span className="text-[11.5px] font-semibold text-[var(--mute)] group-hover:text-[var(--amber-deep)] transition-colors">
-                  Nhóm B (Chưa đồng ý / Theo dõi)
+                  Nhóm B (Chỉ định mổ, chưa đồng ý)
                 </span>
                 <div className="w-8 h-8 rounded-lg flex items-center justify-center bg-[var(--amber-soft)] text-[var(--amber-deep)] group-hover:scale-110 transition-transform">
                   <Activity className="w-4 h-4" />

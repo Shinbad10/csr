@@ -138,7 +138,7 @@ export async function GET(request: Request) {
     for (const r of hisRows) {
       if (!r.buoiKhamId) continue;
       const c = classifyCSRNhom(r);
-      if (!c.isNhomA && !c.isNhomB) continue; // đối chiếu HIS chỉ tra BN Nhóm A/B
+      if (!c.hasPathology) continue; // đối chiếu HIS tra mọi BN có bệnh lý (cùng phạm vi hisReconcile)
       const m = hisMap.get(r.buoiKhamId) || { khop: 0, canXacNhan: 0, choMo: 0 };
       m.khop++;
       if (laCanXacNhanMo(r)) m.canXacNhan++;

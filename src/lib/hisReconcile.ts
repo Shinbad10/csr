@@ -103,7 +103,7 @@ export async function reconcileBuoiKham(
   });
   const patients = all.filter((h) => {
     const c = classifyCSRNhom(h);
-    return c.isNhomA || c.isNhomB;
+    return c.hasPathology; // tra HIS mọi ca có bệnh lý — ca không chỉ định mổ vẫn có thể đi mổ sau
   });
 
   let payload: Record<string, unknown>;

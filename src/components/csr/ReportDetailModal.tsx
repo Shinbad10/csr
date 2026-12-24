@@ -755,7 +755,7 @@ export default function ReportDetailModal({
           // Cùng quy tắc phân nhóm với báo cáo (không suy Nhóm A từ khuyến nghị "Phẫu thuật").
           "Nhóm phân loại": (() => {
             const c = classifyCSRNhom(p);
-            return c.isNhomA ? "A" : c.hasPathology ? "B" : "";
+            return c.isNhomA ? "A" : c.isNhomB ? "B" : "";
           })(),
           "Thẻ BHYT": p.bhyt || "",
           "Mức hưởng BHYT": p.mucHuongBHYT === 0 ? "Thẻ hết hạn" : p.mucHuongBHYT ? `${p.mucHuongBHYT}%` : bhytLevel(p.bhyt),
