@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions, resolveReadCoSoScope } from "@/lib/auth";
 import { getPrisma } from "@/lib/prisma";
 import { classifyCSRFunnel, tenTuVanVien, TVV_TRONG } from "@/lib/csr";
-import { fetchPhaco2LanPatientIds } from "@/lib/his";
+import { fetchPhaco2LanPatientIds, fetchCaMoTheoNgayMo } from "@/lib/his";
 /** Chờ HIS tính Mắt 2 tối đa bấy nhiêu khi chưa có bộ nhớ tạm (vừa đối chiếu xong luôn là lần tải lạnh) — 1,5s cũ làm cột Mắt 2 trống. */
 const PHACO_CHO_MS = 10_000;
 
@@ -56,6 +56,7 @@ export async function GET(request: Request) {
       daMo,
       allHoSos,
       phaco2Ids,
+      caMoTheoNgayMo,
     ] = await Promise.all([
       prisma.hoSoBenhNhan.count({ where }),
       prisma.hoSoBenhNhan.groupBy({ by: ["trangThai"], where, _count: { _all: true } }),
@@ -119,6 +120,10 @@ export async function GET(request: Request) {
       /* BN mổ Phaco 2 lần (Mắt 2) nằm bên HIS. Hàm tự nuốt lỗi và trả Set rỗng
          nếu đơn vị chưa cấu hình HIS — khi đó chỉ còn nguồn ghi chú "Mắt 2". */
       fetchPhaco2LanPatientIds(undefined, coSoId || undefined, PHACO_CHO_MS).catch(() => new Set<string>()),
+      /* Ca mổ theo NGÀY MỔ trong kỳ (cách đếm của báo cáo Excel bệnh viện) — chỉ khi xem theo kỳ, không theo 1 đợt. */
+      buoiKhamId
+        ? Promise.resolve(null)
+        : fetchCaMoTheoNgayMo(coSoId || undefined, fromDate || "", toDate || "", PHACO_CHO_MS).catch(() => null),
     ]);
     const soBuoi = buoiKhamList.length;
 
@@ -385,6 +390,7 @@ export async function GET(request: Request) {
       bhytPct,
       sheetUrl,
       coSoName: coSo?.ten || "Tất cả cơ sở",
+      caMoTheoNgayMo,
       funnel: buildFunnel({
         diemKham: soBuoi,
         tongKham: tong,
@@ -491,7 +497,7 @@ function buildFunnel(n: {
     {
       key: "funnel_caMo",
       stage: "Số ca mổ",
-      note: "Người đã mổ + mắt 2",
+      note: "Người đã mổ + mắt 2 (BN khám trong kỳ)",
       count: caMo,
       ratios: [ratio(caMo, n.tongKham, "tổng khám"), ratio(caMo, n.diemKham, "ca / điểm khám", "avg")],
     },

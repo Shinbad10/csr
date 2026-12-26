@@ -32,12 +32,111 @@ import {
 import { useToast } from "@/components/providers/ToastProvider";
 import { STATUS, statusOf, fmtDate, TVV_TRONG } from "@/lib/csr";
 import { Donut, BarChart, CHART_COLORS, type Slice } from "@/components/charts";
-import DateRangeFilter, { resolvePreset, type DateRange } from "@/components/csr/DateRangeFilter";
+import DateRangeFilter, { resolvePreset, fmtDmy, type DateRange } from "@/components/csr/DateRangeFilter";
 import dynamic from "next/dynamic";
+import { cn } from "@/lib/utils";
 import type { ReportModalTarget } from "@/components/csr/ReportDetailModal";
 // Modal chi tiết (bảng + xuất Excel) chỉ cần khi bấm vào số liệu — tách khỏi lần tải trang
 const ReportDetailModal = dynamic(() => import("@/components/csr/ReportDetailModal"), { ssr: false });
 import AnimatedNumber from "@/components/csr/AnimatedNumber";
+
+interface CaMoTheoNgayMo {
+  daTai: boolean;
+  phaco: number;
+  mong: number;
+  khac: number;
+  tong: number;
+  theoNgay: { ngay: string; phaco: number; mong: number; khac: number }[];
+}
+
+/* Ca mổ trong kỳ theo NGÀY MỔ — cùng cách đếm với báo cáo Excel của bệnh viện (Phaco CSR / Mộng CSR). */
+function CaMoTheoNgayMoCard({ data }: { data: CaMoTheoNgayMo }) {
+  const o = [
+    { key: "phaco", label: "Phaco CSR", value: data.phaco, tone: "text-[var(--navy)]" },
+    { key: "mong", label: "Mộng CSR", value: data.mong, tone: "text-[var(--teal-deep)]" },
+    ...(data.khac > 0 ? [{ key: "khac", label: "Phẫu thuật khác", value: data.khac, tone: "text-[var(--ink-soft)]" }] : []),
+    { key: "tong", label: "Tổng ca mổ", value: data.tong, tone: "text-[var(--ink)]" },
+  ];
+  const coKhac = data.khac > 0;
+  return (
+    <div className="card p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
+        <div>
+          <h2 className="font-serif text-base font-bold text-[var(--ink)]">Ca mổ trong kỳ theo ngày mổ</h2>
+          <p className="text-[11.5px] text-[var(--mute)]">
+            Đếm như báo cáo Excel của bệnh viện: mỗi mắt / mỗi lần mổ là 1 ca, lấy từ HIS, gồm cả bệnh nhân khám kỳ trước nhưng mổ trong kỳ này
+          </p>
+        </div>
+        <Scissors className="w-4 h-4 text-[var(--mute)]" />
+      </div>
+
+      {!data.daTai ? (
+        <div className="py-8 text-center text-[12px] text-[var(--mute)]">
+          Đang lấy số liệu phòng mổ từ HIS… bấm <b>Làm mới</b> sau ít giây.
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-4 grid grid-cols-2 gap-3 content-start">
+            {o.map((x) => (
+              <div
+                key={x.key}
+                className={cn(
+                  "rounded-[10px] border border-[var(--line)] bg-[var(--surface-soft)] px-3.5 py-3",
+                  x.key === "tong" && !coKhac && "col-span-2"
+                )}
+              >
+                <div className="text-[11.5px] text-[var(--mute)]">{x.label}</div>
+                <div className={cn("font-mono text-[22px] font-bold tabular-nums leading-tight mt-0.5", x.tone)}>
+                  <AnimatedNumber value={x.value} />
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="lg:col-span-8 min-w-0">
+            {data.theoNgay.length === 0 ? (
+              <div className="py-8 text-center text-[12px] text-[var(--mute)]">Không có ca mổ nào trong kỳ.</div>
+            ) : (
+              <div className="max-h-[280px] overflow-y-auto border border-[var(--line)] rounded-[10px]">
+                <table className="w-full text-[12.5px]">
+                  <thead className="sticky top-0 bg-[var(--surface-soft)] font-mono text-[11px] uppercase tracking-[0.06em] text-[var(--mute)]">
+                    <tr>
+                      <th className="text-left font-bold px-3 py-2">Ngày mổ</th>
+                      <th className="text-right font-bold px-3 py-2">Phaco CSR</th>
+                      <th className="text-right font-bold px-3 py-2">Mộng CSR</th>
+                      {coKhac && <th className="text-right font-bold px-3 py-2">Khác</th>}
+                      <th className="text-right font-bold px-3 py-2">Tổng</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--line-soft)]">
+                    {data.theoNgay.map((d) => (
+                      <tr key={d.ngay} className="hover:bg-[var(--surface-hover)]">
+                        <td className="px-3 py-1.5 font-mono text-[var(--ink)]">{fmtDmy(d.ngay)}</td>
+                        <td className="px-3 py-1.5 text-right font-mono tabular-nums text-[var(--navy)]">{d.phaco || "—"}</td>
+                        <td className="px-3 py-1.5 text-right font-mono tabular-nums text-[var(--teal-deep)]">{d.mong || "—"}</td>
+                        {coKhac && <td className="px-3 py-1.5 text-right font-mono tabular-nums text-[var(--ink-soft)]">{d.khac || "—"}</td>}
+                        <td className="px-3 py-1.5 text-right font-mono tabular-nums font-bold text-[var(--ink)]">{d.phaco + d.mong + d.khac}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="sticky bottom-0 bg-[var(--surface-soft)] border-t border-[var(--line)] font-mono font-bold tabular-nums">
+                    <tr>
+                      <td className="px-3 py-2 text-[var(--ink)]">Tổng</td>
+                      <td className="px-3 py-2 text-right text-[var(--navy)]">{data.phaco}</td>
+                      <td className="px-3 py-2 text-right text-[var(--teal-deep)]">{data.mong}</td>
+                      {coKhac && <td className="px-3 py-2 text-right text-[var(--ink-soft)]">{data.khac}</td>}
+                      <td className="px-3 py-2 text-right text-[var(--ink)]">{data.tong}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 interface StatsData {
   tong: number;
@@ -53,6 +152,8 @@ interface StatsData {
   bhytPct: number;
   sheetUrl: string | null;
   coSoName: string;
+  /** Ca mổ theo ngày mổ (HIS) — null khi xem theo 1 đợt hoặc HIS lỗi */
+  caMoTheoNgayMo: CaMoTheoNgayMo | null;
   funnel: Array<{
     key: string;
     stage: string;
@@ -714,6 +815,9 @@ function BaoCaoSkeleton() {
               )}
             </div>
           </div>
+
+          {/* Ca mổ theo ngày mổ (HIS) — khớp cách đếm báo cáo Excel của bệnh viện */}
+          {stats.caMoTheoNgayMo && <CaMoTheoNgayMoCard data={stats.caMoTheoNgayMo} />}
 
           {/* Hàng 3: Nhân khẩu học & BHYT */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-5">

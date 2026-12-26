@@ -4,6 +4,7 @@ import { triggerSync } from "./syncWorker";
 import { isReportValidSurgery, csrCtXacNhan, type HisCtXacNhan } from "./csr";
 import { decryptSecret } from "./secret";
 import { autoEncryptCoSo } from "./coso";
+import { DOT_CON_HIEU_LUC } from "./dotKham";
 
 export interface HISCheckResult {
   found: boolean;
@@ -2120,6 +2121,95 @@ export async function fetchPhaco2LanPatientIds(buoiKhamId?: string, coSoId?: str
 
 async function loadPhaco2LanPatientIds(buoiKhamId?: string, coSoId?: string): Promise<Set<string>> {
   return new Set((await loadPhaco2LanRows(buoiKhamId, coSoId)).map((r) => r.id));
+}
+
+/* ── Ca mổ theo NGÀY MỔ (cách đếm của báo cáo Excel bệnh viện) ──────────────────────────────
+   Đếm từng dịch vụ phẫu thuật (mỗi mắt / mỗi lần mổ = 1 ca) HIS ghi nhận trong kỳ, của bệnh nhân
+   đã khám CSR, làm từ ngày khám CSR trở đi. Khác phễu "theo ngày khám": người khám tháng trước mà
+   mổ tháng này vẫn tính vào tháng này. Đã đối chiếu Đà Lạt T11/2026: Phaco 296, Mộng 15 = khớp Excel. */
+export type LoaiCaMo = "phaco" | "mong" | "khac";
+export interface CaMoTheoNgayMo {
+  /** false = HIS chưa trả kịp (lần đầu) — UI hiện "đang tải", lần nạp sau sẽ có. */
+  daTai: boolean;
+  phaco: number;
+  mong: number;
+  khac: number;
+  tong: number;
+  theoNgay: { ngay: string; phaco: number; mong: number; khac: number }[];
+}
+
+const caMoRong = (): CaMoTheoNgayMo => ({ daTai: false, phaco: 0, mong: 0, khac: 0, tong: 0, theoNgay: [] });
+
+export function loaiCaMo(tenDV: string): LoaiCaMo {
+  const t = tenDV.toLowerCase();
+  if (t.includes("phaco") || t.includes("tán nhuyễn")) return "phaco";
+  if (t.includes("mộng")) return "mong";
+  return "khac";
+}
+
+export async function fetchCaMoTheoNgayMo(coSoId: string | undefined, from: string, to: string, waitMs?: number): Promise<CaMoTheoNgayMo> {
+  return cachedPhaco(`camo|${coSoId || "*"}|${from}|${to}`, caMoRong, () => loadCaMoTheoNgayMo(coSoId, from, to), waitMs);
+}
+
+async function loadCaMoTheoNgayMo(coSoId: string | undefined, from: string, to: string): Promise<CaMoTheoNgayMo> {
+  const dong = await forEachHis(coSoId, async (pool, config, id) => {
+    const hoSo = await getPrisma().hoSoBenhNhan.findMany({
+      where: { coSoId: id, maBNHIS: { not: null }, buoiKham: DOT_CON_HIEU_LUC },
+      select: { maBNHIS: true, buoiKham: { select: { ngayKham: true } } },
+    });
+    if (!hoSo.length) return [];
+    const bienThe = (ma: string) => [...new Set([ma.trim(), ma.trim().replace(/\./g, "")])].filter(Boolean);
+    // Mã HIS → ngày khám CSR sớm nhất (BN khám nhiều đợt thì tính từ lần đầu)
+    const tuNgay = new Map<string, string>();
+    for (const h of hoSo) {
+      const nk = h.buoiKham?.ngayKham ? new Date(h.buoiKham.ngayKham).toISOString().slice(0, 10) : "";
+      for (const m of bienThe(h.maBNHIS || "")) {
+        const cu = tuNgay.get(m);
+        if (cu === undefined || (nk && nk < cu)) tuNgay.set(m, nk);
+      }
+    }
+    const dsMa = [...tuNgay.keys()];
+    const db = `[${config.dbName}].dbo`;
+    const ngayMo = `CASE WHEN dv.TGThuchien > '20000101' THEN dv.TGThuchien ELSE dv.Ngaylap END`;
+    const out: { ngay: string; loai: LoaiCaMo }[] = [];
+    for (let i = 0; i < dsMa.length; i += PHACO_LO_MA) {
+      const lo = dsMa.slice(i, i + PHACO_LO_MA);
+      const req = pool.request();
+      lo.forEach((m, j) => req.input(`m${j}`, sql.NVarChar, m));
+      if (from) req.input("tu", sql.VarChar, from);
+      if (to) req.input("den", sql.VarChar, to);
+      const res = await req.query(`
+        SELECT dv.MaBN, dm.Ten, CONVERT(VARCHAR(10), ${ngayMo}, 23) AS ngay
+        FROM ${db}.BN_CTDichvu dv WITH (NOLOCK)
+        INNER JOIN ${db}.DMDichvuCM dm WITH (NOLOCK) ON dm.Ma = dv.MaDV
+        WHERE dv.MaBN IN (${lo.map((_, j) => `@m${j}`).join(",")})
+          AND (dv.Nhom = 'PT' OR dv.MaDV LIKE 'PT.%')
+          AND ISNULL(dv.TGHuyChidinh, '19000101') < '20000101'
+          AND ISNULL(dv.TGTraDV, '19000101') < '20000101'
+          ${from ? `AND ${ngayMo} >= @tu` : ""}
+          ${to ? `AND ${ngayMo} < DATEADD(day, 1, CAST(@den AS date))` : ""}
+      `);
+      for (const r of (res.recordset || []) as { MaBN: string; Ten: string; ngay: string }[]) {
+        const nk = tuNgay.get(String(r.MaBN).trim()) || "";
+        if (nk && r.ngay < nk) continue; // mổ trước khi khám CSR → không phải ca của CSR
+        out.push({ ngay: r.ngay, loai: loaiCaMo(String(r.Ten || "")) });
+      }
+    }
+    return out;
+  });
+
+  const kq = caMoRong();
+  kq.daTai = true;
+  const theoNgay = new Map<string, { ngay: string; phaco: number; mong: number; khac: number }>();
+  for (const d of dong) {
+    kq[d.loai]++;
+    kq.tong++;
+    const n = theoNgay.get(d.ngay) || { ngay: d.ngay, phaco: 0, mong: 0, khac: 0 };
+    n[d.loai]++;
+    theoNgay.set(d.ngay, n);
+  }
+  kq.theoNgay = [...theoNgay.values()].sort((a, b) => a.ngay.localeCompare(b.ngay));
+  return kq;
 }
 
 /** Số mã BN mỗi lượt truy vấn IN (...) — dưới giới hạn 2100 tham số của SQL Server. */
