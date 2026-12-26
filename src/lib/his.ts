@@ -2126,27 +2126,32 @@ async function loadPhaco2LanPatientIds(buoiKhamId?: string, coSoId?: string): Pr
 const PHACO_LO_MA = 900;
 
 /**
- * Hồ sơ CSR (đã có mã BN HIS) mà HIS ghi nhận ≥ 2 lần dịch vụ phẫu thuật Phaco (BN_CTDichvu) = mổ Mắt 2.
+ * Hồ sơ CSR (đã có mã BN HIS) mà HIS ghi nhận ≥ 2 lần dịch vụ phẫu thuật Phaco (BN_CTDichvu)
+ * TỪ NGÀY KHÁM CSR TRỞ ĐI = mổ Mắt 2 nhờ CSR. Ca Phaco làm trước ngày khám CSR không tính
+ * (vd. mổ mắt phải 16/09, khám CSR 24/12, mổ mắt trái 25/12 → mắt trái là Mắt 1 của CSR).
  * Danh sách mã lấy từ CSR, chỉ hỏi HIS các mã đó — không join chéo sang DB CSR trên máy chủ HIS.
  */
 async function loadPhaco2LanRows(buoiKhamId?: string, coSoId?: string): Promise<{ id: string; buoiKhamId: string | null }[]> {
   return forEachHis(coSoId, async (pool, config, id) => {
     const hoSo = await getPrisma().hoSoBenhNhan.findMany({
       where: { coSoId: id, maBNHIS: { not: null }, ...(buoiKhamId ? { buoiKhamId } : {}) },
-      select: { id: true, buoiKhamId: true, maBNHIS: true },
+      select: { id: true, buoiKhamId: true, maBNHIS: true, buoiKham: { select: { ngayKham: true } } },
     });
     if (!hoSo.length) return [];
     // Mã HIS có thể lưu kèm/không kèm dấu chấm (26.009634 / 26009634): hỏi cả hai dạng
     const bienThe = (ma: string) => [...new Set([ma.trim(), ma.trim().replace(/\./g, "")])].filter(Boolean);
     const dsMa = [...new Set(hoSo.flatMap((h) => bienThe(h.maBNHIS || "")))];
     const db = `[${config.dbName}].dbo`;
-    const soLan = new Map<string, number>();
+    /** mã HIS → danh sách ngày làm Phaco ("YYYY-MM-DD", mỗi DV một phần tử) */
+    const ngayPhaco = new Map<string, string[]>();
     for (let i = 0; i < dsMa.length; i += PHACO_LO_MA) {
       const lo = dsMa.slice(i, i + PHACO_LO_MA);
       const req = pool.request();
       lo.forEach((m, j) => req.input(`m${j}`, sql.NVarChar, m));
       const res = await req.query(`
-        SELECT dv.MaBN, COUNT(dv.Ngaylap) AS soLan
+        SELECT dv.MaBN,
+          CONVERT(VARCHAR(10), CASE WHEN dv.TGThuchien > '20000101' THEN dv.TGThuchien ELSE dv.Ngaylap END, 23) AS ngay,
+          COUNT(*) AS soLan
         FROM ${db}.BN_CTDichvu dv WITH (NOLOCK)
         INNER JOIN ${db}.DMDichvuCM dm WITH (NOLOCK) ON dm.Ma = dv.MaDV
         WHERE dv.MaBN IN (${lo.map((_, j) => `@m${j}`).join(",")})
@@ -2155,13 +2160,24 @@ async function loadPhaco2LanRows(buoiKhamId?: string, coSoId?: string): Promise<
           -- bỏ DV đã huỷ chỉ định / trả DV (không phải một lần mổ thật)
           AND ISNULL(dv.TGHuyChidinh, '19000101') < '20000101'
           AND ISNULL(dv.TGTraDV, '19000101') < '20000101'
-        GROUP BY dv.MaBN
+        GROUP BY dv.MaBN, CONVERT(VARCHAR(10), CASE WHEN dv.TGThuchien > '20000101' THEN dv.TGThuchien ELSE dv.Ngaylap END, 23)
       `);
-      for (const r of (res.recordset || []) as { MaBN: string; soLan: number }[])
-        soLan.set(String(r.MaBN).trim(), Number(r.soLan) || 0);
+      for (const r of (res.recordset || []) as { MaBN: string; ngay: string | null; soLan: number }[]) {
+        const ma = String(r.MaBN).trim();
+        const ds = ngayPhaco.get(ma) || [];
+        for (let k = 0; k < (Number(r.soLan) || 0); k++) ds.push(String(r.ngay || ""));
+        ngayPhaco.set(ma, ds);
+      }
     }
     return hoSo
-      .filter((h) => bienThe(h.maBNHIS || "").reduce((t, m) => t + (soLan.get(m) || 0), 0) >= 2)
+      .filter((h) => {
+        // Ngày khám lưu 00:00 UTC của ngày khám → cắt chuỗi ra "YYYY-MM-DD"; không có thì tính mọi lần.
+        const tuNgay = h.buoiKham?.ngayKham ? new Date(h.buoiKham.ngayKham).toISOString().slice(0, 10) : "";
+        const soLanSauKham = bienThe(h.maBNHIS || "")
+          .flatMap((m) => ngayPhaco.get(m) || [])
+          .filter((d) => !tuNgay || !d || d >= tuNgay).length;
+        return soLanSauKham >= 2;
+      })
       .map((h) => ({ id: h.id, buoiKhamId: h.buoiKhamId }));
   });
 }
