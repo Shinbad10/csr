@@ -390,7 +390,8 @@ export async function GET(request: Request) {
       bhytPct,
       sheetUrl,
       coSoName: coSo?.ten || "Tất cả cơ sở",
-      caMoTheoNgayMo,
+      // Danh sách id chỉ dùng cho màn chi tiết — không gửi về trang báo cáo
+      caMoTheoNgayMo: caMoTheoNgayMo ? { ...caMoTheoNgayMo, hoSoIds: undefined, caList: undefined } : null,
       funnel: buildFunnel({
         diemKham: soBuoi,
         tongKham: tong,
@@ -399,6 +400,7 @@ export async function GET(request: Request) {
         daLen: daLenCount,
         nguoiDaMo: nguoiDaMoCount,
         mat2: mat2Count,
+        caMoHis: caMoTheoNgayMo?.daTai ? caMoTheoNgayMo.tong : null,
       }),
       diseases: [
         { label: "Đục thủy tinh thể", value: ducThuyTinhThe, color: "#3452d8" },
@@ -458,8 +460,12 @@ function buildFunnel(n: {
   daLen: number;
   nguoiDaMo: number;
   mat2: number;
+  /** Phaco + Mộng theo ngày mổ (HIS) — null khi xem 1 đợt / HIS chưa trả */
+  caMoHis: number | null;
 }) {
-  const caMo = n.nguoiDaMo + n.mat2;
+  /* "Số ca mổ" đếm như báo cáo Excel bệnh viện: ca Phaco + Mộng có ngày mổ trong kỳ (HIS).
+     Không có số HIS (xem theo 1 đợt, HIS lỗi) thì tạm tính người đã mổ + mắt 2. */
+  const caMo = n.caMoHis ?? n.nguoiDaMo + n.mat2;
   return [
     { key: "kpi_soBuoi", stage: "Điểm khám", count: n.diemKham, ratios: [] },
     { key: "funnel_tiepNhan", stage: "Tổng khám", count: n.tongKham, ratios: [] },
@@ -472,7 +478,6 @@ function buildFunnel(n: {
     {
       key: "funnel_duKien",
       stage: "Dự kiến",
-      note: "Người đồng ý lên BV mổ",
       count: n.duKien,
       ratios: [ratio(n.duKien, n.tongKham, "tổng khám"), ratio(n.duKien, n.chiDinh, "chỉ định")],
     },
@@ -497,7 +502,6 @@ function buildFunnel(n: {
     {
       key: "funnel_caMo",
       stage: "Số ca mổ",
-      note: "Người đã mổ + mắt 2 (BN khám trong kỳ)",
       count: caMo,
       ratios: [ratio(caMo, n.tongKham, "tổng khám"), ratio(caMo, n.diemKham, "ca / điểm khám", "avg")],
     },

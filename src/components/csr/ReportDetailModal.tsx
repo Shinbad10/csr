@@ -115,9 +115,16 @@ function NumCell({ value, tone = "text-[var(--ink)]" }: { value: number; tone?: 
   );
 }
 
-function SttCell({ index, table }: { index: number; table: any }) {
+/* STT theo vị trí trên trang đang xem. `row.index` là vị trí trong dữ liệu gốc (trước lọc/sắp xếp),
+   cộng thêm số trang thì ra số sai (trang 17 thành "481…" rồi bị cột hẹp cắt chỉ còn "4"). */
+type BangSTT = {
+  getState: () => { pagination?: { pageIndex?: number; pageSize?: number } };
+  getRowModel: () => { rows: { id: string }[] };
+};
+function SttCell({ row, table }: { row: { id: string }; table: BangSTT }) {
   const { pageIndex = 0, pageSize = 15 } = table.getState().pagination || {};
-  return <span className="font-mono text-[12px] text-[var(--mute)] tabular-nums">{pageIndex * pageSize + index + 1}</span>;
+  const viTri = table.getRowModel().rows.findIndex((r) => r.id === row.id);
+  return <span className="font-mono text-[12px] text-[var(--mute)] tabular-nums">{pageIndex * pageSize + viTri + 1}</span>;
 }
 
 /** Nút xuất Excel — lấy đúng các dòng đang hiển thị (đã qua ô tìm kiếm, lọc cột, sắp xếp). */
@@ -302,7 +309,7 @@ export default function ReportDetailModal({
         enableColumnFilter: false,
         enableHiding: false,
         meta: { align: "center" },
-        cell: ({ row, table }) => <SttCell index={row.index} table={table} />,
+        cell: ({ row, table }) => <SttCell row={row} table={table} />,
       },
       {
         id: "ngayKham",
@@ -459,7 +466,7 @@ export default function ReportDetailModal({
       enableColumnFilter: false,
       enableHiding: false,
       meta: { align: "center" },
-      cell: ({ row, table }) => <SttCell index={row.index} table={table} />,
+      cell: ({ row, table }) => <SttCell row={row} table={table} />,
     },
     {
       id: "maBN",
@@ -664,7 +671,12 @@ export default function ReportDetailModal({
         return (
           <div>
             <StatusBadge label={st.label} cls={st.cls} sm />
-            {isDaMo && (
+            {p.caMoNgay ? (
+              <div className="text-[11px] font-bold text-[var(--teal-deep)] mt-1 flex items-center gap-1 font-mono">
+                <CheckCircle2 className="w-3 h-3 shrink-0" />
+                {p.caMoLoai} {fmtDate(p.caMoNgay)}
+              </div>
+            ) : isDaMo && (
               <div className="text-[11px] font-bold text-[var(--teal-deep)] mt-1 flex items-center gap-1 font-mono">
                 <CheckCircle2 className="w-3 h-3 shrink-0" />
                 {p.ngayMoThucTe ? `Mổ ${fmtDate(p.ngayMoThucTe)}` : "Đã mổ"}
@@ -748,6 +760,7 @@ export default function ReportDetailModal({
           "Xã / Phường": p.xaPhuong || p.buoiKham?.xa || "",
           "Đợt khám": p.buoiKham?.xa || "",
           "Ngày khám": p.buoiKham?.ngayKham ? fmtDate(p.buoiKham.ngayKham) : "",
+          ...(p.caMoNgay ? { "Loại mổ": p.caMoLoai, "Ngày mổ (HIS)": fmtDate(p.caMoNgay) } : {}),
           "Điểm khám": p.buoiKham?.diaDiem || "",
           "Thị lực MP": p.thiLucMP || "",
           "Thị lực MT": p.thiLucMT || "",
@@ -823,7 +836,7 @@ export default function ReportDetailModal({
           <span className="flex items-center gap-2.5 min-w-0">
             <span className="truncate">{target.title}</span>
             <span className="shrink-0 px-2 py-0.5 rounded-md font-mono text-[11.5px] font-bold bg-[var(--navy-soft)] text-[var(--navy)] border border-[var(--navy)]/10">
-              {fN(isSessionView ? allSessions.length : data.length)} {isSessionView ? "đợt" : "hồ sơ"}
+              {fN(isSessionView ? allSessions.length : data.length)} {isSessionView ? "đợt" : data[0]?.caMoNgay ? "ca mổ" : "hồ sơ"}
             </span>
           </span>
         }

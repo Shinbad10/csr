@@ -3,7 +3,7 @@ import { getServerSession } from "next-auth/next";
 import { authOptions, resolveReadCoSoScope } from "@/lib/auth";
 import { getPrisma } from "@/lib/prisma";
 import { classifyCSRFunnel, tenTuVanVien, TVV_TRONG } from "@/lib/csr";
-import { fetchPhaco2LanPatientIds } from "@/lib/his";
+import { fetchPhaco2LanPatientIds, fetchCaMoTheoNgayMo } from "@/lib/his";
 
 import { DOT_CON_HIEU_LUC } from "@/lib/dotKham";
 export const dynamic = "force-dynamic";
@@ -40,9 +40,19 @@ export async function GET(request: Request) {
       };
     }
 
-    const allHoSos = await prisma.hoSoBenhNhan.findMany({
-      where: baseWhere,
-      select: {
+    /* "Số ca mổ" = ca Phaco + Mộng có NGÀY MỔ trong kỳ (HIS), như báo cáo Excel — gồm cả BN khám kỳ
+       trước. Nên lấy đúng các hồ sơ HIS trả về, không lọc theo ngày khám. */
+    let caMoIds: string[] | null = null;
+    let caMoList: { hoSoId: string; ngay: string; loai: string }[] = [];
+    if (type === "funnel_caMo" && !buoiKhamId) {
+      const caMo = await fetchCaMoTheoNgayMo(coSoId || undefined, fromDate || "", toDate || "", 15_000).catch(() => null);
+      if (caMo?.daTai) {
+        caMoIds = caMo.hoSoIds;
+        caMoList = caMo.caList;
+      }
+    }
+
+    const chonCot = {
         id: true,
         maBN: true,
         maBNHIS: true,
@@ -105,9 +115,24 @@ export async function GET(request: Request) {
             bacSiKham: true,
           },
         },
-      },
-      orderBy: [{ stt: "asc" }, { createdAt: "desc" }],
-    });
+      } as const;
+    const thuTu = [{ stt: "asc" as const }, { createdAt: "desc" as const }];
+    let allHoSos;
+    if (caMoIds) {
+      // Chia lô — SQL Server giới hạn 2100 tham số mỗi truy vấn
+      allHoSos = [];
+      for (let i = 0; i < caMoIds.length; i += 1000) {
+        allHoSos.push(
+          ...(await prisma.hoSoBenhNhan.findMany({
+            where: { id: { in: caMoIds.slice(i, i + 1000) }, ...(coSoId ? { coSoId } : {}) },
+            select: chonCot,
+            orderBy: thuTu,
+          }))
+        );
+      }
+    } else {
+      allHoSos = await prisma.hoSoBenhNhan.findMany({ where: baseWhere, select: chonCot, orderBy: thuTu });
+    }
 
     const currentYear = new Date().getFullYear();
 
@@ -177,7 +202,7 @@ export async function GET(request: Request) {
         case "kpi_daMo":
         case "funnel_daMo":
         case "funnel_caMo":
-          return isDaMo;
+          return caMoIds ? true : isDaMo;
 
         case "funnel_chiDinh":
           return isChiDinh;
@@ -341,9 +366,19 @@ export async function GET(request: Request) {
       }
     });
 
+    /* "Số ca mổ": mỗi ca (mỗi mắt / mỗi lần mổ) một dòng — BN mổ 2 mắt trong kỳ hiện 2 dòng, đủ đúng
+       con số trên phễu. `id` vẫn là id hồ sơ để bấm vào mở đúng hồ sơ. */
+    let items: unknown[] = filtered;
+    if (caMoIds) {
+      const theoId = new Map(filtered.map((h) => [h.id, h]));
+      items = caMoList
+        .filter((c) => theoId.has(c.hoSoId))
+        .map((c) => ({ ...theoId.get(c.hoSoId)!, caMoNgay: c.ngay, caMoLoai: c.loai === "phaco" ? "Phaco" : "Mộng" }));
+    }
+
     return NextResponse.json({
-      total: filtered.length,
-      items: filtered,
+      total: items.length,
+      items,
     });
   } catch (e) {
     console.error("Error fetching report details:", e);

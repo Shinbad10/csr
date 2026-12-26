@@ -54,8 +54,8 @@ function CaMoTheoNgayMoCard({ data }: { data: CaMoTheoNgayMo }) {
   const o = [
     { key: "phaco", label: "Phaco CSR", value: data.phaco, tone: "text-[var(--navy)]" },
     { key: "mong", label: "Mộng CSR", value: data.mong, tone: "text-[var(--teal-deep)]" },
-    ...(data.khac > 0 ? [{ key: "khac", label: "Phẫu thuật khác", value: data.khac, tone: "text-[var(--ink-soft)]" }] : []),
-    { key: "tong", label: "Tổng ca mổ", value: data.tong, tone: "text-[var(--ink)]" },
+    { key: "tong", label: "Tổng ca mổ (Phaco + Mộng)", value: data.tong, tone: "text-[var(--ink)]" },
+    ...(data.khac > 0 ? [{ key: "khac", label: "PT khác (không cộng vào tổng)", value: data.khac, tone: "text-[var(--mute)]" }] : []),
   ];
   const coKhac = data.khac > 0;
   return (
@@ -63,9 +63,6 @@ function CaMoTheoNgayMoCard({ data }: { data: CaMoTheoNgayMo }) {
       <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
         <div>
           <h2 className="font-serif text-base font-bold text-[var(--ink)]">Ca mổ trong kỳ theo ngày mổ</h2>
-          <p className="text-[11.5px] text-[var(--mute)]">
-            Đếm như báo cáo Excel của bệnh viện: mỗi mắt / mỗi lần mổ là 1 ca, lấy từ HIS, gồm cả bệnh nhân khám kỳ trước nhưng mổ trong kỳ này
-          </p>
         </div>
         <Scissors className="w-4 h-4 text-[var(--mute)]" />
       </div>
@@ -104,8 +101,8 @@ function CaMoTheoNgayMoCard({ data }: { data: CaMoTheoNgayMo }) {
                       <th className="text-left font-bold px-3 py-2">Ngày mổ</th>
                       <th className="text-right font-bold px-3 py-2">Phaco CSR</th>
                       <th className="text-right font-bold px-3 py-2">Mộng CSR</th>
-                      {coKhac && <th className="text-right font-bold px-3 py-2">Khác</th>}
                       <th className="text-right font-bold px-3 py-2">Tổng</th>
+                      {coKhac && <th className="text-right font-bold px-3 py-2">PT khác</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--line-soft)]">
@@ -114,8 +111,8 @@ function CaMoTheoNgayMoCard({ data }: { data: CaMoTheoNgayMo }) {
                         <td className="px-3 py-1.5 font-mono text-[var(--ink)]">{fmtDmy(d.ngay)}</td>
                         <td className="px-3 py-1.5 text-right font-mono tabular-nums text-[var(--navy)]">{d.phaco || "—"}</td>
                         <td className="px-3 py-1.5 text-right font-mono tabular-nums text-[var(--teal-deep)]">{d.mong || "—"}</td>
-                        {coKhac && <td className="px-3 py-1.5 text-right font-mono tabular-nums text-[var(--ink-soft)]">{d.khac || "—"}</td>}
-                        <td className="px-3 py-1.5 text-right font-mono tabular-nums font-bold text-[var(--ink)]">{d.phaco + d.mong + d.khac}</td>
+                        <td className="px-3 py-1.5 text-right font-mono tabular-nums font-bold text-[var(--ink)]">{d.phaco + d.mong || "—"}</td>
+                        {coKhac && <td className="px-3 py-1.5 text-right font-mono tabular-nums text-[var(--mute)]">{d.khac || "—"}</td>}
                       </tr>
                     ))}
                   </tbody>
@@ -124,8 +121,8 @@ function CaMoTheoNgayMoCard({ data }: { data: CaMoTheoNgayMo }) {
                       <td className="px-3 py-2 text-[var(--ink)]">Tổng</td>
                       <td className="px-3 py-2 text-right text-[var(--navy)]">{data.phaco}</td>
                       <td className="px-3 py-2 text-right text-[var(--teal-deep)]">{data.mong}</td>
-                      {coKhac && <td className="px-3 py-2 text-right text-[var(--ink-soft)]">{data.khac}</td>}
                       <td className="px-3 py-2 text-right text-[var(--ink)]">{data.tong}</td>
+                      {coKhac && <td className="px-3 py-2 text-right text-[var(--mute)]">{data.khac}</td>}
                     </tr>
                   </tfoot>
                 </table>

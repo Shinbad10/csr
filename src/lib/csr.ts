@@ -461,7 +461,6 @@ export const fmtSinhTuoi = (p: { ngaySinh?: Date | string | null; namSinh?: numb
 export const tomorrowISO = () => { const d = new Date(); d.setDate(d.getDate() + 1); return d.toISOString().slice(0, 10); };
 export const fmtDate = (iso?: Date | string | null) => (iso ? new Date(iso).toLocaleDateString("vi-VN") : "—");
 
-/** Tách chuỗi danh sách bác sĩ thành mảng các tên bác sĩ */
 /** Một bác sĩ duy nhất trong chuỗi (đoàn có đúng 1 người) — đoàn nhiều bác sĩ thì null.
  *  "Bác sĩ chỉ định" của hồ sơ là MỘT người; không gán cả chuỗi đoàn "BS A, BS B" vào đó. */
 export function bacSiDon(raw?: string | null): string | null {
@@ -469,6 +468,7 @@ export function bacSiDon(raw?: string | null): string | null {
   return ds.length === 1 ? ds[0] : null;
 }
 
+/** Tách chuỗi danh sách bác sĩ thành mảng các tên bác sĩ */
 export function parseDoctorList(raw?: string | null): string[] {
   if (!raw) return [];
   const clean = raw.trim();

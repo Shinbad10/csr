@@ -2126,7 +2126,8 @@ async function loadPhaco2LanPatientIds(buoiKhamId?: string, coSoId?: string): Pr
 /* ── Ca mổ theo NGÀY MỔ (cách đếm của báo cáo Excel bệnh viện) ──────────────────────────────
    Đếm từng dịch vụ phẫu thuật (mỗi mắt / mỗi lần mổ = 1 ca) HIS ghi nhận trong kỳ, của bệnh nhân
    đã khám CSR, làm từ ngày khám CSR trở đi. Khác phễu "theo ngày khám": người khám tháng trước mà
-   mổ tháng này vẫn tính vào tháng này. Đã đối chiếu Đà Lạt T11/2026: Phaco 296, Mộng 15 = khớp Excel. */
+   mổ tháng này vẫn tính vào tháng này. Đã đối chiếu Đà Lạt T11/2026: Phaco 296, Mộng 15 = khớp Excel.
+   `tong` = Phaco + Mộng (đúng các cột của file Excel); PT khác (quặm, cắt dịch kính…) đếm riêng, không cộng. */
 export type LoaiCaMo = "phaco" | "mong" | "khac";
 export interface CaMoTheoNgayMo {
   /** false = HIS chưa trả kịp (lần đầu) — UI hiện "đang tải", lần nạp sau sẽ có. */
@@ -2134,11 +2135,16 @@ export interface CaMoTheoNgayMo {
   phaco: number;
   mong: number;
   khac: number;
+  /** Phaco + Mộng */
   tong: number;
   theoNgay: { ngay: string; phaco: number; mong: number; khac: number }[];
+  /** Hồ sơ CSR có ca Phaco/Mộng trong kỳ (hồ sơ của lần khám CSR đầu tiên) — cho danh sách chi tiết. */
+  hoSoIds: string[];
+  /** Từng ca Phaco/Mộng (mỗi mắt / mỗi lần mổ 1 phần tử) — danh sách chi tiết hiện đủ `tong` dòng. */
+  caList: { hoSoId: string; ngay: string; loai: LoaiCaMo }[];
 }
 
-const caMoRong = (): CaMoTheoNgayMo => ({ daTai: false, phaco: 0, mong: 0, khac: 0, tong: 0, theoNgay: [] });
+const caMoRong = (): CaMoTheoNgayMo => ({ daTai: false, phaco: 0, mong: 0, khac: 0, tong: 0, theoNgay: [], hoSoIds: [], caList: [] });
 
 export function loaiCaMo(tenDV: string): LoaiCaMo {
   const t = tenDV.toLowerCase();
@@ -2155,23 +2161,27 @@ async function loadCaMoTheoNgayMo(coSoId: string | undefined, from: string, to: 
   const dong = await forEachHis(coSoId, async (pool, config, id) => {
     const hoSo = await getPrisma().hoSoBenhNhan.findMany({
       where: { coSoId: id, maBNHIS: { not: null }, buoiKham: DOT_CON_HIEU_LUC },
-      select: { maBNHIS: true, buoiKham: { select: { ngayKham: true } } },
+      select: { id: true, maBNHIS: true, buoiKham: { select: { ngayKham: true } } },
     });
     if (!hoSo.length) return [];
     const bienThe = (ma: string) => [...new Set([ma.trim(), ma.trim().replace(/\./g, "")])].filter(Boolean);
-    // Mã HIS → ngày khám CSR sớm nhất (BN khám nhiều đợt thì tính từ lần đầu)
+    // Mã HIS → ngày khám CSR sớm nhất + hồ sơ của lần đó (BN khám nhiều đợt thì tính từ lần đầu)
     const tuNgay = new Map<string, string>();
+    const hoSoCua = new Map<string, string>();
     for (const h of hoSo) {
       const nk = h.buoiKham?.ngayKham ? new Date(h.buoiKham.ngayKham).toISOString().slice(0, 10) : "";
       for (const m of bienThe(h.maBNHIS || "")) {
         const cu = tuNgay.get(m);
-        if (cu === undefined || (nk && nk < cu)) tuNgay.set(m, nk);
+        if (cu === undefined || (nk && nk < cu)) {
+          tuNgay.set(m, nk);
+          hoSoCua.set(m, h.id);
+        }
       }
     }
     const dsMa = [...tuNgay.keys()];
     const db = `[${config.dbName}].dbo`;
     const ngayMo = `CASE WHEN dv.TGThuchien > '20000101' THEN dv.TGThuchien ELSE dv.Ngaylap END`;
-    const out: { ngay: string; loai: LoaiCaMo }[] = [];
+    const out: { ngay: string; loai: LoaiCaMo; hoSoId: string }[] = [];
     for (let i = 0; i < dsMa.length; i += PHACO_LO_MA) {
       const lo = dsMa.slice(i, i + PHACO_LO_MA);
       const req = pool.request();
@@ -2190,9 +2200,10 @@ async function loadCaMoTheoNgayMo(coSoId: string | undefined, from: string, to: 
           ${to ? `AND ${ngayMo} < DATEADD(day, 1, CAST(@den AS date))` : ""}
       `);
       for (const r of (res.recordset || []) as { MaBN: string; Ten: string; ngay: string }[]) {
-        const nk = tuNgay.get(String(r.MaBN).trim()) || "";
+        const ma = String(r.MaBN).trim();
+        const nk = tuNgay.get(ma) || "";
         if (nk && r.ngay < nk) continue; // mổ trước khi khám CSR → không phải ca của CSR
-        out.push({ ngay: r.ngay, loai: loaiCaMo(String(r.Ten || "")) });
+        out.push({ ngay: r.ngay, loai: loaiCaMo(String(r.Ten || "")), hoSoId: hoSoCua.get(ma) || "" });
       }
     }
     return out;
@@ -2201,14 +2212,21 @@ async function loadCaMoTheoNgayMo(coSoId: string | undefined, from: string, to: 
   const kq = caMoRong();
   kq.daTai = true;
   const theoNgay = new Map<string, { ngay: string; phaco: number; mong: number; khac: number }>();
+  const ids = new Set<string>();
   for (const d of dong) {
     kq[d.loai]++;
-    kq.tong++;
+    if (d.loai !== "khac") {
+      kq.tong++;
+      if (d.hoSoId) ids.add(d.hoSoId);
+      kq.caList.push({ hoSoId: d.hoSoId, ngay: d.ngay, loai: d.loai });
+    }
     const n = theoNgay.get(d.ngay) || { ngay: d.ngay, phaco: 0, mong: 0, khac: 0 };
     n[d.loai]++;
     theoNgay.set(d.ngay, n);
   }
   kq.theoNgay = [...theoNgay.values()].sort((a, b) => a.ngay.localeCompare(b.ngay));
+  kq.hoSoIds = [...ids];
+  kq.caList.sort((a, b) => a.ngay.localeCompare(b.ngay));
   return kq;
 }
 
