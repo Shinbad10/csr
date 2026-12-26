@@ -8,6 +8,8 @@ import { broadcastEvent } from "@/lib/events";
 
 import { classifyCSRNhom, classifyCSRFunnel, checkSurgeryTiming, laCanXacNhanMo, laChoMo } from "@/lib/csr";
 import { fetchPhaco2LanPatientIds } from "@/lib/his";
+/** Chờ HIS tính Mắt 2 tối đa bấy nhiêu khi chưa có bộ nhớ tạm (vừa đối chiếu xong luôn là lần tải lạnh) — 1,5s cũ làm cột Mắt 2 trống. */
+const PHACO_CHO_MS = 10_000;
 import { latestDoiChieuMap } from "@/lib/hisReconcile";
 
 import { COSO_AN_TOAN } from "@/lib/safeSelect";
@@ -86,7 +88,7 @@ export async function GET(request: Request) {
         select: { buoiKhamId: true, bacSiChiDinh: true },
         distinct: ["buoiKhamId"],
       }),
-      fetchPhaco2LanPatientIds(undefined, coSoId || undefined).catch(() => new Set<string>()),
+      fetchPhaco2LanPatientIds(undefined, coSoId || undefined, PHACO_CHO_MS).catch(() => new Set<string>()),
       // Hồ sơ đã khớp HIS (có mã HIS) — đếm khớp / cần xác nhận / chờ mổ theo HIỆN TRẠNG, cùng nguồn cột Tiến độ mổ
       prisma.hoSoBenhNhan.findMany({
         where: { ...(coSoId ? { coSoId } : {}), maBNHIS: { not: null } },

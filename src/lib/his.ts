@@ -206,6 +206,118 @@ export async function fetchHisCaMoChiTiet(pool: sql.ConnectionPool, maHIS: strin
   }
 }
 
+/** Một lần mổ trong sổ phòng mổ HIS. */
+export interface LanMoHis {
+  /** "YYYY-MM-DD HH:mm" đúng giờ HIS lưu (không lệch múi giờ) */
+  gioMo: string;
+  phongMo: string | null;
+  khoa: string | null;
+  /** Dịch vụ phẫu thuật gần ngày mổ nhất (vd. "Phẫu thuật tán nhuyễn thủy tinh thể (Phaco)…") */
+  phauThuat: string | null;
+  /** "Mắt phải" | "Mắt trái" | "Hai mắt" | null — suy từ chẩn đoán ra/vào viện */
+  mat: string | null;
+  chanDoan: string | null;
+}
+
+type MatHis = "Mắt phải" | "Mắt trái";
+
+/** Tách chẩn đoán HIS "Mắt trái: A(H25.1) - Mắt phải: B(H11.0)" thành từng đoạn theo mắt. */
+function doanChanDoan(cd?: string | null): { mat: MatHis | null; text: string }[] {
+  return (cd || "")
+    .normalize("NFC")
+    .split(/\s+-\s+(?=M[ắa]t\s*(?:tr[áa]i|ph[ảa]i)\s*:)/i)
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((text) => {
+      const m = /^m[ắa]t\s*(tr[áa]i|ph[ảa]i)\s*:/i.exec(text);
+      return { mat: m ? (/tr/i.test(m[1]) ? "Mắt trái" : "Mắt phải") : null, text };
+    });
+}
+
+/** Bệnh tương ứng với loại phẫu thuật — để biết ca mổ này mổ mắt nào khi chẩn đoán ghi cả hai mắt. */
+function benhCuaPhauThuat(tenPT?: string | null): RegExp | null {
+  const t = (tenPT || "").toLowerCase();
+  if (/phaco|tán nhuyễn|thủy tinh thể|thuỷ tinh thể|iol/.test(t)) return /thủy tinh thể|thuỷ tinh thể|H2[568]\b|H2[568]\./i;
+  if (/mộng/.test(t)) return /mộng|H11\.0/i;
+  if (/quặm/.test(t)) return /quặm|H02\.0/i;
+  if (/glôcôm|glaucom|cắt bè/.test(t)) return /gl[ôo]c[ôo]m|glaucom|H40/i;
+  if (/chắp|lẹo/.test(t)) return /chắp|lẹo|H00/i;
+  return null;
+}
+
+/** Mắt được mổ + đoạn chẩn đoán của mắt đó, suy từ chẩn đoán bệnh án và loại phẫu thuật. */
+function matCuaCaMo(cd: string | null, tenPT: string | null): { mat: string | null; chanDoan: string | null } {
+  const doan = doanChanDoan(cd);
+  const benh = benhCuaPhauThuat(tenPT);
+  const theoBenh = benh ? doan.filter((d) => d.mat && benh.test(d.text)) : [];
+  const mats = [...new Set((theoBenh.length ? theoBenh : doan).map((d) => d.mat).filter(Boolean))] as MatHis[];
+  if (mats.length === 1) {
+    const chi = doan.filter((d) => d.mat === mats[0]).map((d) => d.text).join(" - ");
+    return { mat: mats[0], chanDoan: chi || cd };
+  }
+  return { mat: mats.length === 2 ? "Hai mắt" : null, chanDoan: cd };
+}
+
+/**
+ * Các lần mổ ĐÃ HOÀN TẤT của BN trong sổ phòng mổ HIS (QLyPhongMo), cũ → mới.
+ * - Dịch vụ của từng tường trình nối đúng qua BN_CTDichvu.KeysCLS = QLyPhongMo.ID (một buổi có thể mổ
+ *   2 thứ: mộng + Phaco); không nối được mới lấy DV phẫu thuật gần giờ mổ nhất.
+ * - Bỏ tường trình chưa hoàn tất (Trangthai ≠ 4) và DV phẫu thuật đã huỷ chỉ định / trả DV.
+ * Lỗi thì ném ra cho route báo.
+ */
+export async function fetchHisLichSuMo(pool: sql.ConnectionPool, maHIS: string): Promise<LanMoHis[]> {
+  const m = dangMaHis(maHIS);
+  const res = await pool
+    .request()
+    .input("m1", sql.NVarChar, m.goc)
+    .input("m2", sql.NVarChar, m.khongCham)
+    .input("m3", sql.NVarChar, m.coCham)
+    .query(`
+      SELECT
+        CONVERT(VARCHAR(16), mo.Ngaymo, 120) AS gioMo,
+        mo.Phongmo AS phongMo,
+        mo.Khoa AS khoa,
+        mo.Trangthai AS trangThai,
+        theoPhieu.ten AS dvTheoPhieu,
+        theoPhieu.huy AS dvHuy,
+        (SELECT TOP 1 dm.Ten FROM BN_CTDichvu dv WITH (NOLOCK)
+          INNER JOIN DMDichvuCM dm WITH (NOLOCK) ON dm.Ma = dv.MaDV
+          WHERE dv.MaBN = mo.MaBenhnhan AND (dv.Nhom = 'PT' OR dv.MaDV LIKE 'PT.%')
+            AND dv.Ngaylap BETWEEN DATEADD(day, -3, mo.Ngaymo) AND DATEADD(day, 1, mo.Ngaymo)
+          ORDER BY ABS(DATEDIFF(minute, ISNULL(dv.TGThuchien, dv.Ngaylap), mo.Ngaymo))) AS dvGan,
+        (SELECT TOP 1 COALESCE(NULLIF(hs.Chandoan_Ravien, ''), hs.Chandoan_Vaovien) FROM Noitru_HSBA hs WITH (NOLOCK)
+          WHERE hs.MaBenhnhan = mo.MaBenhnhan
+            AND (mo.MaBenhAn LIKE hs.SoBenhAn + '%' OR mo.Ngaymo BETWEEN hs.Ngayvao AND ISNULL(hs.Ngayra, DATEADD(day, 7, hs.Ngayvao)))
+          ORDER BY CASE WHEN mo.MaBenhAn LIKE hs.SoBenhAn + '%' THEN 0 ELSE 1 END, hs.Ngayvao DESC) AS chanDoan
+      FROM QLyPhongMo mo WITH (NOLOCK)
+      OUTER APPLY (
+        SELECT TOP 1 dm.Ten AS ten,
+          CASE WHEN ISNULL(dv.TGHuyChidinh, '19000101') > '20000101' OR ISNULL(dv.TGTraDV, '19000101') > '20000101' THEN 1 ELSE 0 END AS huy
+        FROM BN_CTDichvu dv WITH (NOLOCK)
+        INNER JOIN DMDichvuCM dm WITH (NOLOCK) ON dm.Ma = dv.MaDV
+        WHERE dv.KeysCLS = CAST(CAST(mo.ID AS BIGINT) AS VARCHAR(20)) AND dv.MaBN = mo.MaBenhnhan
+        ORDER BY dv.Ngaylap
+      ) theoPhieu
+      WHERE mo.MaBenhnhan IN (@m1, @m2, @m3) AND mo.Ngaymo IS NOT NULL
+      ORDER BY mo.Ngaymo
+    `);
+  const t = (v: unknown) => (v == null ? null : String(v).trim() || null);
+  const daCo = new Set<string>();
+  const out: LanMoHis[] = [];
+  for (const r of (res.recordset || []) as Record<string, unknown>[]) {
+    const gioMo = t(r.gioMo);
+    if (!gioMo || daCo.has(gioMo)) continue;
+    // 4 = tường trình hoàn tất; 2/3 = chưa mổ / hoãn / huỷ (giờ mổ thường để 00:00)
+    if (r.trangThai != null && Number(r.trangThai) !== 4) continue;
+    if (Number(r.dvHuy) === 1) continue;
+    daCo.add(gioMo);
+    const phauThuat = t(r.dvTheoPhieu) || t(r.dvGan);
+    const { mat, chanDoan } = matCuaCaMo(t(r.chanDoan), phauThuat);
+    out.push({ gioMo, phongMo: t(r.phongMo), khoa: t(r.khoa), phauThuat, mat, chanDoan });
+  }
+  return out;
+}
+
 export function appendHisNote(oldNote: string | null | undefined, newHisDetail: string): string {
   const lines = (oldNote || "").split("\n");
   const filtered: string[] = [];
@@ -1129,15 +1241,25 @@ export async function batchCheckHISForPatients(
         const hisBhyt = String(matchedRow.Sothe || "").trim();
 
         // Thực thu (bỏ phiếu hủy), tên DV phẫu thuật, và tình trạng mổ / nhập viện so với ngày khám — chạy song song
-        const [soTienThucThu, surgDetail, care] = await Promise.all([
+        const [soTienThucThu, surgDetailMoiNhat, care, lichSuMo] = await Promise.all([
           fetchHisRevenue(pool!, maHIS),
           fetchHisSurgeryDetail(pool!, maHIS),
           fetchHisCareStatus(pool!, maHIS, ngayKhamVN(p.buoiKham?.ngayKham)),
+          fetchHisLichSuMo(pool!, maHIS).catch(() => [] as LanMoHis[]),
         ]);
 
         const targetRow = matchedRow;
         const dec = hisCareDecision(p, care);
-        const chanDoan = targetRow.chanDoanRavien || targetRow.chanDoanVaovien || targetRow.chanDoanBM || null;
+        // Chẩn đoán + dịch vụ phải thuộc ĐÚNG ca mổ được ghi (dec.ngayMo), không phải ca mới nhất —
+        // BN mổ 2 mắt trước đây bị ghép ngày mổ mắt 1 với chẩn đoán / dịch vụ của mắt 2.
+        // Driver đọc datetime HIS như UTC nên toISOString() ra đúng giờ HIS lưu.
+        const ngayCaMo = dec.ngayMo ? dec.ngayMo.toISOString().slice(0, 10) : null;
+        const gioCaMo = dec.ngayMo ? dec.ngayMo.toISOString().slice(0, 16).replace("T", " ") : null;
+        const caMo = (gioCaMo && lichSuMo.find((l) => l.gioMo === gioCaMo)) || (ngayCaMo ? lichSuMo.find((l) => l.gioMo.startsWith(ngayCaMo)) : undefined);
+        const surgDetail = caMo?.phauThuat
+          ? { ...surgDetailMoiNhat, hasSurgery: true, ngayMo: null, tenDichVu: caMo.phauThuat, loaiPhauThuat: phanLoaiPT(caMo.phauThuat) }
+          : surgDetailMoiNhat;
+        const chanDoan = caMo?.chanDoan || targetRow.chanDoanRavien || targetRow.chanDoanVaovien || targetRow.chanDoanBM || null;
         const hasSurgery = dec.daMo || dec.daMoTruoc;
         const chiTiet = buildHisChiTiet({
           hoTenHIS, maHIS, namSinhHIS, matchType, matchReason, dec, chanDoan, soTienThucThu,
@@ -1277,6 +1399,8 @@ export async function batchCheckHISForPatients(
     }
   }
   clearPhacoCache(coSoId);
+  // Tính lại Mắt 2 ngay để trang nạp lại sau đối chiếu có số liệu, không phải chờ HIS lần nữa
+  void fetchPhaco2LanPatientIds(undefined, coSoId, 0).catch(() => {});
   return results;
 }
 
@@ -1942,7 +2066,9 @@ async function forEachHis<T>(
           password: config.pass,
           server: config.host,
           port: config.port,
-          database: "visi_csr",
+          // Kết nối DB HIS của cơ sở. Trước đây trỏ "visi_csr" (bản sao CSR chỉ có trên máy chủ HIS Bến Tre)
+          // nên các cơ sở khác luôn "Login failed" → Mắt 2 = 0 và HIS bị đánh dấu lỗi 5 phút.
+          database: config.dbName,
           options: { encrypt: true, trustServerCertificate: true },
           connectionTimeout: 3000,
           requestTimeout: 10000,
@@ -1973,35 +2099,8 @@ export async function fetchPhaco2LanStats(coSoId?: string): Promise<Map<string, 
 
 async function loadPhaco2LanStats(coSoId?: string): Promise<Map<string, number>> {
   const result = new Map<string, number>();
-  const rows = await forEachHis(coSoId, async (pool, config, id) => {
-    const hisDbName = config.dbName;
-    const query = `
-        SELECT
-          t.buoiKhamId,
-          COUNT(*) as phaco2Lan
-        FROM (
-          SELECT
-            h.buoiKhamId,
-            h.id
-          FROM HoSoBenhNhan h WITH (NOLOCK)
-          INNER JOIN [${hisDbName}].dbo.BN_CTDichvu dv WITH (NOLOCK)
-            ON (dv.MaBN = h.maBNHIS OR REPLACE(dv.MaBN, '.', '') = REPLACE(h.maBNHIS, '.', ''))
-          INNER JOIN [${hisDbName}].dbo.DMDichvuCM dm WITH (NOLOCK)
-            ON dm.Ma = dv.MaDV
-          WHERE h.maBNHIS IS NOT NULL
-            AND h.coSoId = @coSoId
-            AND (dv.Nhom = 'PT' OR dv.MaDV LIKE 'PT.%')
-            AND (dm.Ten LIKE '%phaco%' OR dm.Ten LIKE '%Phaco%' OR dm.Ten LIKE '%PHACO%' OR dm.Ten LIKE N'%tán nhuyễn%')
-          GROUP BY h.buoiKhamId, h.id
-          HAVING COUNT(dv.Ngaylap) >= 2
-        ) t
-        GROUP BY t.buoiKhamId
-      `;
-    const res = await pool.request().input("coSoId", sql.NVarChar, id).query(query);
-    return (res.recordset || []) as { buoiKhamId: string | null; phaco2Lan: number }[];
-  });
-  for (const row of rows) {
-    if (row.buoiKhamId) result.set(row.buoiKhamId, (result.get(row.buoiKhamId) || 0) + (Number(row.phaco2Lan) || 0));
+  for (const r of await loadPhaco2LanRows(undefined, coSoId)) {
+    if (r.buoiKhamId) result.set(r.buoiKhamId, (result.get(r.buoiKhamId) || 0) + 1);
   }
   return result;
 }
@@ -2020,28 +2119,49 @@ export async function fetchPhaco2LanPatientIds(buoiKhamId?: string, coSoId?: str
 }
 
 async function loadPhaco2LanPatientIds(buoiKhamId?: string, coSoId?: string): Promise<Set<string>> {
-  const rows = await forEachHis(coSoId, async (pool, config, id) => {
-    const hisDbName = config.dbName;
-    const query = `
-        SELECT
-          h.id
-        FROM HoSoBenhNhan h WITH (NOLOCK)
-        INNER JOIN [${hisDbName}].dbo.BN_CTDichvu dv WITH (NOLOCK)
-          ON (dv.MaBN = h.maBNHIS OR REPLACE(dv.MaBN, '.', '') = REPLACE(h.maBNHIS, '.', ''))
-        INNER JOIN [${hisDbName}].dbo.DMDichvuCM dm WITH (NOLOCK)
-          ON dm.Ma = dv.MaDV
-        WHERE h.maBNHIS IS NOT NULL
-          ${buoiKhamId ? "AND h.buoiKhamId = @buoiKhamId" : ""}
-          AND h.coSoId = @coSoId
+  return new Set((await loadPhaco2LanRows(buoiKhamId, coSoId)).map((r) => r.id));
+}
+
+/** Số mã BN mỗi lượt truy vấn IN (...) — dưới giới hạn 2100 tham số của SQL Server. */
+const PHACO_LO_MA = 900;
+
+/**
+ * Hồ sơ CSR (đã có mã BN HIS) mà HIS ghi nhận ≥ 2 lần dịch vụ phẫu thuật Phaco (BN_CTDichvu) = mổ Mắt 2.
+ * Danh sách mã lấy từ CSR, chỉ hỏi HIS các mã đó — không join chéo sang DB CSR trên máy chủ HIS.
+ */
+async function loadPhaco2LanRows(buoiKhamId?: string, coSoId?: string): Promise<{ id: string; buoiKhamId: string | null }[]> {
+  return forEachHis(coSoId, async (pool, config, id) => {
+    const hoSo = await getPrisma().hoSoBenhNhan.findMany({
+      where: { coSoId: id, maBNHIS: { not: null }, ...(buoiKhamId ? { buoiKhamId } : {}) },
+      select: { id: true, buoiKhamId: true, maBNHIS: true },
+    });
+    if (!hoSo.length) return [];
+    // Mã HIS có thể lưu kèm/không kèm dấu chấm (26.009634 / 26009634): hỏi cả hai dạng
+    const bienThe = (ma: string) => [...new Set([ma.trim(), ma.trim().replace(/\./g, "")])].filter(Boolean);
+    const dsMa = [...new Set(hoSo.flatMap((h) => bienThe(h.maBNHIS || "")))];
+    const db = `[${config.dbName}].dbo`;
+    const soLan = new Map<string, number>();
+    for (let i = 0; i < dsMa.length; i += PHACO_LO_MA) {
+      const lo = dsMa.slice(i, i + PHACO_LO_MA);
+      const req = pool.request();
+      lo.forEach((m, j) => req.input(`m${j}`, sql.NVarChar, m));
+      const res = await req.query(`
+        SELECT dv.MaBN, COUNT(dv.Ngaylap) AS soLan
+        FROM ${db}.BN_CTDichvu dv WITH (NOLOCK)
+        INNER JOIN ${db}.DMDichvuCM dm WITH (NOLOCK) ON dm.Ma = dv.MaDV
+        WHERE dv.MaBN IN (${lo.map((_, j) => `@m${j}`).join(",")})
           AND (dv.Nhom = 'PT' OR dv.MaDV LIKE 'PT.%')
           AND (dm.Ten LIKE '%phaco%' OR dm.Ten LIKE '%Phaco%' OR dm.Ten LIKE '%PHACO%' OR dm.Ten LIKE N'%tán nhuyễn%')
-        GROUP BY h.id
-        HAVING COUNT(dv.Ngaylap) >= 2
-      `;
-    const req = pool.request().input("coSoId", sql.NVarChar, id);
-    if (buoiKhamId) req.input("buoiKhamId", sql.NVarChar, buoiKhamId);
-    const res = await req.query(query);
-    return (res.recordset || []) as { id: string | null }[];
+          -- bỏ DV đã huỷ chỉ định / trả DV (không phải một lần mổ thật)
+          AND ISNULL(dv.TGHuyChidinh, '19000101') < '20000101'
+          AND ISNULL(dv.TGTraDV, '19000101') < '20000101'
+        GROUP BY dv.MaBN
+      `);
+      for (const r of (res.recordset || []) as { MaBN: string; soLan: number }[])
+        soLan.set(String(r.MaBN).trim(), Number(r.soLan) || 0);
+    }
+    return hoSo
+      .filter((h) => bienThe(h.maBNHIS || "").reduce((t, m) => t + (soLan.get(m) || 0), 0) >= 2)
+      .map((h) => ({ id: h.id, buoiKhamId: h.buoiKhamId }));
   });
-  return new Set(rows.filter((r) => r.id).map((r) => String(r.id)));
 }

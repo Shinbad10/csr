@@ -27,6 +27,7 @@ import {
   ArrowRight,
   ShieldAlert,
   Sparkles,
+  Scissors,
 } from "lucide-react";
 import { fmtDate, parseDiag, statusOf, fmtSinhTuoi, ageOf, fmtNgaySinh, mucHuongHienThi, docXacNhanMo } from "@/lib/csr";
 import { StatusBadge } from "@/components/csr/fields";
@@ -101,6 +102,77 @@ const fmtDateTime = (d?: string | Date | null) =>
 const NHOM_TEXT: Record<string, string> = { A: "Nhóm A · đồng ý mổ", B: "Nhóm B · chưa đồng ý / theo dõi" };
 
 // Modal xem thông tin chi tiết hồ sơ — chuẩn Visihub
+interface LanMoHis { gioMo: string; phongMo: string | null; khoa: string | null; phauThuat: string | null; mat: string | null; chanDoan: string | null }
+
+/** "2026-12-23 11:51" → "23/12/2026 11:51" */
+const fmtGioHis = (g: string) => `${g.slice(8, 10)}/${g.slice(5, 7)}/${g.slice(0, 4)}${g.length > 10 ? ` ${g.slice(11, 16)}` : ""}`;
+
+/** Lịch sử mổ đọc trực tiếp từ sổ phòng mổ HIS — mọi lần mổ (mắt 1, mắt 2, mổ trước đợt khám). */
+function LichSuMoHis({ hoSoId }: { hoSoId: string }) {
+  const [state, setState] = useState<{ loading: boolean; error?: string; lanMo: LanMoHis[]; ngayKham?: string | null }>({ loading: true, lanMo: [] });
+  useEffect(() => {
+    let active = true;
+    fetch(`/api/csr/hoso/${hoSoId}/lich-su-mo`)
+      .then(async (r) => {
+        const j = await r.json().catch(() => ({}));
+        if (!active) return;
+        if (!r.ok) setState({ loading: false, lanMo: [], error: j.error || "Không đọc được lịch sử mổ" });
+        else setState({ loading: false, lanMo: j.lanMo || [], ngayKham: j.ngayKham });
+      })
+      .catch(() => active && setState({ loading: false, lanMo: [], error: "Mất kết nối máy chủ" }));
+    return () => { active = false; };
+  }, [hoSoId]);
+
+  const { loading, error, lanMo, ngayKham } = state;
+  return (
+    <section className="md:col-span-2 xl:col-span-3 bg-[var(--surface)] border border-[var(--line)] rounded-[var(--r-lg)] shadow-[var(--shadow-xs)] overflow-hidden">
+      <header className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-[var(--line-soft)] bg-[var(--surface-soft)]">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="w-6 h-6 rounded-md bg-[var(--navy-soft)] text-[var(--navy)] flex items-center justify-center shrink-0">
+            <Scissors className="w-3.5 h-3.5" />
+          </span>
+          <h3 className="text-[13px] font-bold text-[var(--ink)]">Lịch sử mổ (sổ phòng mổ HIS)</h3>
+        </div>
+        {!loading && !error && (
+          <span className="font-mono text-[11px] font-bold px-1.5 py-px rounded-md bg-[var(--line-soft)] text-[var(--ink-soft)] tabular-nums">{lanMo.length} lần mổ</span>
+        )}
+      </header>
+      {loading ? (
+        <div className="px-3.5 py-3 text-[12px] text-[var(--mute)] inline-flex items-center gap-2">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang đọc sổ phòng mổ HIS…
+        </div>
+      ) : error ? (
+        <div className="px-3.5 py-3 text-[12px] text-[var(--rose)]">{error}</div>
+      ) : lanMo.length === 0 ? (
+        <div className="px-3.5 py-3 text-[12px] text-[var(--mute)]">HIS chưa ghi nhận lần mổ nào trong sổ phòng mổ.</div>
+      ) : (
+        <ol className="divide-y divide-[var(--line-soft)]">
+          {lanMo.map((l, i) => {
+            const truoc = Boolean(ngayKham && l.gioMo.slice(0, 10) < ngayKham);
+            return (
+              <li key={l.gioMo} className="px-3.5 py-2 grid grid-cols-[auto_1fr] gap-x-3 items-start">
+                <span className="mt-0.5 font-mono text-[11px] font-bold w-6 h-6 rounded-full bg-[var(--navy-50)] text-[var(--navy)] flex items-center justify-center tabular-nums">{i + 1}</span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px]">
+                    <span className="font-mono font-semibold text-[var(--ink)] tabular-nums">{fmtGioHis(l.gioMo)}</span>
+                    {l.mat && <span className="px-1.5 py-px rounded-md text-[11px] font-semibold bg-[var(--teal-soft)] text-[var(--teal-deep)]">{l.mat}</span>}
+                    <span className={`px-1.5 py-px rounded-md text-[11px] font-semibold ${truoc ? "bg-[var(--violet-soft)] text-[var(--violet)]" : "bg-[var(--navy-50)] text-[var(--navy)]"}`}>
+                      {truoc ? "Trước đợt khám" : "Sau đợt khám"}
+                    </span>
+                    {(l.phongMo || l.khoa) && <span className="text-[11px] text-[var(--mute)]">{[l.phongMo, l.khoa].filter(Boolean).join(" · ")}</span>}
+                  </div>
+                  {l.phauThuat && <div className="mt-0.5 text-[12px] text-[var(--ink-soft)]">{l.phauThuat}</div>}
+                  {l.chanDoan && <div className="mt-0.5 text-[11.5px] text-[var(--mute)]">{l.chanDoan}</div>}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 export function PatientInfoModal({ hoSoId, onClose }: { hoSoId: string; onClose: () => void }) {
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -193,7 +265,7 @@ export function PatientInfoModal({ hoSoId, onClose }: { hoSoId: string; onClose:
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.97, y: 8 }}
         transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-        className="bg-[var(--surface)] rounded-[var(--r-xl)] shadow-2xl w-full max-w-[1320px] max-h-full flex flex-col overflow-hidden border border-[var(--line-strong)]"
+        className="bg-[var(--surface)] rounded-[var(--r-xl)] shadow-2xl w-full max-w-[1760px] max-h-full flex flex-col overflow-hidden border border-[var(--line-strong)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -501,6 +573,8 @@ export function PatientInfoModal({ hoSoId, onClose }: { hoSoId: string; onClose:
                   </div>
                 )}
               </InfoSection>
+
+              {data.maBNHIS && <LichSuMoHis hoSoId={hoSoId} />}
 
               {data.ghiChuMat2 && (
                 <section className="md:col-span-2 xl:col-span-3 bg-[var(--surface)] border border-[var(--line)] border-l-[3px] border-l-[var(--amber)] rounded-[var(--r-lg)] shadow-[var(--shadow-xs)] px-4 py-3">
