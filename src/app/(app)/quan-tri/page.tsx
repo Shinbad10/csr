@@ -646,15 +646,14 @@ export default function QuanTriPage() {
 
   const lockCoso = (id: string) => {
     setConfirmDialog({
-      title: "Xóa cơ sở y tế",
-      message: "Bạn có chắc chắn muốn xóa cơ sở này? Hành động này sẽ cascade xóa các cấu hình liên quan.",
+      title: "Xóa / khoá cơ sở y tế",
+      message: "Cơ sở đã có đợt khám, hồ sơ hoặc tài khoản sẽ chỉ bị KHOÁ (dữ liệu giữ nguyên). Chỉ cơ sở trống mới bị xoá hẳn. Tiếp tục?",
       onConfirm: async () => {
         setConfirmDialog(null);
-        setCosos((prev) => prev.filter((c) => c.id !== id));
         const res = await fetch(`/api/csr/coso/${id}`, { method: "DELETE" });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
-          addToast({ type: "success", message: "Đã xóa cơ sở." });
+          addToast({ type: "success", message: data.khoa ? "Cơ sở đã có dữ liệu nên chỉ được khoá." : "Đã xóa cơ sở trống." });
           load(true);
         } else {
           addToast({ type: "error", message: data.error || "Lỗi xóa cơ sở" });
@@ -664,22 +663,29 @@ export default function QuanTriPage() {
     });
   };
 
+  /* Tài khoản KHÔNG BAO GIỜ bị xoá — chỉ khoá / mở khoá. Khoá: không đăng nhập được, mọi đợt khám,
+     hồ sơ, nhật ký người đó đã làm vẫn giữ nguyên. */
   const lockUser = (id: string) => {
+    const u = users.find((x) => x.maNV === id);
+    const dangKhoa = Boolean(u && u.trangThai !== "active");
     setConfirmDialog({
-      title: "Xóa tài khoản người dùng",
-      message: "Bạn có chắc chắn muốn xóa tài khoản này khỏi hệ thống?",
+      title: dangKhoa ? "Mở khoá tài khoản" : "Khoá tài khoản",
+      message: dangKhoa
+        ? `Mở khoá để ${u?.hoTen || "người này"} đăng nhập lại?`
+        : `Khoá tài khoản ${u?.hoTen || ""}? Người này sẽ không đăng nhập được. Đợt khám, hồ sơ và nhật ký đã làm vẫn giữ nguyên; có thể mở khoá lại bất cứ lúc nào.`,
       onConfirm: async () => {
         setConfirmDialog(null);
-        setUsers((prev) => prev.filter((u) => u.maNV !== id));
-        const res = await fetch(`/api/csr/nguoidung/${id}`, { method: "DELETE" });
+        const res = dangKhoa
+          ? await fetch(`/api/csr/nguoidung/${id}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ trangThai: "active" }),
+            })
+          : await fetch(`/api/csr/nguoidung/${id}`, { method: "DELETE" }); // DELETE = khoá (không xoá)
         const data = await res.json().catch(() => ({}));
-        if (res.ok) {
-          addToast({ type: "success", message: "Đã xóa tài khoản." });
-          load(true);
-        } else {
-          addToast({ type: "error", message: data.error || "Lỗi xóa tài khoản" });
-          load(true);
-        }
+        if (res.ok) addToast({ type: "success", message: dangKhoa ? "Đã mở khoá tài khoản." : "Đã khoá tài khoản." });
+        else addToast({ type: "error", message: data.error || "Không cập nhật được trạng thái tài khoản" });
+        load(true);
       },
     });
   };
@@ -690,7 +696,6 @@ export default function QuanTriPage() {
       message: `Bạn có chắc chắn muốn xóa ${selectedCosos.size} cơ sở đã chọn?`,
       onConfirm: async () => {
         setConfirmDialog(null);
-        setCosos((prev) => prev.filter((c) => !selectedCosos.has(c.id)));
         const results = await Promise.all(
           Array.from(selectedCosos).map((id) => fetch(`/api/csr/coso/${id}`, { method: "DELETE" }))
         );
@@ -708,11 +713,10 @@ export default function QuanTriPage() {
 
   const bulkDeleteUsers = () => {
     setConfirmDialog({
-      title: "Xóa hàng loạt tài khoản",
-      message: `Bạn có chắc chắn muốn xóa ${selectedUsers.size} tài khoản đã chọn?`,
+      title: "Khoá hàng loạt tài khoản",
+      message: `Khoá ${selectedUsers.size} tài khoản đã chọn? Họ sẽ không đăng nhập được; dữ liệu đã làm vẫn giữ nguyên.`,
       onConfirm: async () => {
         setConfirmDialog(null);
-        setUsers((prev) => prev.filter((u) => !selectedUsers.has(u.maNV)));
         const results = await Promise.all(
           Array.from(selectedUsers).map((id) => fetch(`/api/csr/nguoidung/${id}`, { method: "DELETE" }))
         );
@@ -720,7 +724,7 @@ export default function QuanTriPage() {
         const failed = results.length - success;
         addToast({
           type: success > 0 ? "success" : "error",
-          message: `Đã xóa ${success} tài khoản.${failed > 0 ? ` Lỗi ${failed} tài khoản.` : ""}`,
+          message: `Đã khoá ${success} tài khoản.${failed > 0 ? ` Lỗi ${failed} tài khoản.` : ""}`,
         });
         setSelectedUsers(new Set());
         await load(true);
@@ -1114,10 +1118,11 @@ export default function QuanTriPage() {
             <button
               type="button"
               onClick={() => lockUser(row.original.maNV)}
-              className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] text-[var(--mute)] hover:bg-[var(--rose-soft)] hover:text-[var(--rose)] transition-colors cursor-pointer"
-              title="Xoá tài khoản"
+              className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] text-[var(--mute)] hover:bg-[var(--amber-soft)] hover:text-[var(--amber-deep)] transition-colors cursor-pointer"
+              title={row.original.trangThai === "active" ? "Khoá tài khoản" : "Mở khoá tài khoản"}
+              aria-label={row.original.trangThai === "active" ? "Khoá tài khoản" : "Mở khoá tài khoản"}
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              {row.original.trangThai === "active" ? <Lock className="w-3.5 h-3.5" /> : <LockOpen className="w-3.5 h-3.5" />}
             </button>
           </div>
         ),
@@ -1221,10 +1226,11 @@ export default function QuanTriPage() {
             <button
               type="button"
               onClick={() => lockUser(row.original.maNV)}
-              className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] text-[var(--mute)] hover:bg-[var(--rose-soft)] hover:text-[var(--rose)] transition-colors cursor-pointer"
-              title="Xoá bác sĩ"
+              className="w-7 h-7 inline-flex items-center justify-center rounded-[6px] text-[var(--mute)] hover:bg-[var(--amber-soft)] hover:text-[var(--amber-deep)] transition-colors cursor-pointer"
+              title={row.original.trangThai === "active" ? "Khoá bác sĩ" : "Mở khoá bác sĩ"}
+              aria-label={row.original.trangThai === "active" ? "Khoá bác sĩ" : "Mở khoá bác sĩ"}
             >
-              <Trash2 className="w-3.5 h-3.5" />
+              {row.original.trangThai === "active" ? <Lock className="w-3.5 h-3.5" /> : <LockOpen className="w-3.5 h-3.5" />}
             </button>
           </div>
         ),
@@ -1563,8 +1569,8 @@ export default function QuanTriPage() {
                         onClick={bulkDeleteUsers}
                         className="h-8 px-3 inline-flex items-center gap-1.5 rounded-[6px] text-[12px] font-semibold text-[var(--rose)] bg-[var(--rose-soft)] hover:brightness-95 transition cursor-pointer"
                       >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        Xoá (<span className="font-mono">{selectedUsers.size}</span>)
+                        <Lock className="w-3.5 h-3.5" />
+                        Khoá (<span className="font-mono">{selectedUsers.size}</span>)
                       </button>
                       <button
                         type="button"
@@ -1653,9 +1659,10 @@ export default function QuanTriPage() {
                               <button
                                 type="button"
                                 onClick={() => lockUser(u.maNV)}
-                                className="p-1.5 rounded-md text-[var(--mute)] hover:bg-[var(--rose-soft)] hover:text-[var(--rose)]"
+                                className="p-1.5 rounded-md text-[var(--mute)] hover:bg-[var(--amber-soft)] hover:text-[var(--amber-deep)]"
+                                aria-label={u.trangThai === "active" ? "Khoá tài khoản" : "Mở khoá tài khoản"}
                               >
-                                <Trash2 className="w-4 h-4" />
+                                {u.trangThai === "active" ? <Lock className="w-4 h-4" /> : <LockOpen className="w-4 h-4" />}
                               </button>
                             </div>
                           </div>

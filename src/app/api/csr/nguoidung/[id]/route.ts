@@ -109,30 +109,19 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
 
     if (isIT && !isMaster) {
       if (targetUser.vaiTro === "QuanLy" || (targetUser.coSoId && targetUser.coSoId !== session.user.coSoId)) {
-        return NextResponse.json({ error: "Bạn chỉ có quyền xóa tài khoản thuộc đơn vị của mình" }, { status: 403 });
+        return NextResponse.json({ error: "Bạn chỉ có quyền khoá tài khoản thuộc đơn vị của mình" }, { status: 403 });
       }
     }
-    // 1. Gỡ liên kết trong Hồ sơ bệnh nhân (các trường nullable)
-    await prisma.hoSoBenhNhan.updateMany({ where: { tuVanVienMa: id }, data: { tuVanVienMa: null } });
-    await prisma.hoSoBenhNhan.updateMany({ where: { nguoiPhuTrachMa: id }, data: { nguoiPhuTrachMa: null } });
-    await prisma.hoSoBenhNhan.updateMany({ where: { nguoiChotCuoiMa: id }, data: { nguoiChotCuoiMa: null } });
-
-    // 2. Xóa Nhật ký theo dõi của người này tạo
-    await prisma.nhatKyTheoDoi.deleteMany({ where: { nguoiGoiMa: id } });
-
-    // 3. Xóa các Buổi khám do người này tạo (và tự động xóa Hồ sơ trong Buổi khám đó)
-    const buoiKhams = await prisma.buoiKham.findMany({ where: { nguoiTao: id }, select: { id: true } });
-    if (buoiKhams.length > 0) {
-      const bkIds = buoiKhams.map(b => b.id);
-      await prisma.hoSoBenhNhan.deleteMany({ where: { buoiKhamId: { in: bkIds } } });
-      await prisma.buoiKham.deleteMany({ where: { nguoiTao: id } });
+    /* KHÔNG BAO GIỜ xoá tài khoản. Trước đây xoá tài khoản kéo theo xoá cứng mọi đợt khám người đó
+       tạo + toàn bộ hồ sơ bệnh nhân trong các đợt + nhật ký cuộc gọi (26/12/2026 mất hàng nghìn hồ sơ
+       Sóc Trăng khi xoá NV26). Giờ chỉ khoá: không đăng nhập được, dữ liệu giữ nguyên, mở khoá lại được. */
+    if (targetUser.maNV === session.user.id)
+      return NextResponse.json({ error: "Không thể tự khoá tài khoản đang đăng nhập" }, { status: 400 });
+    if (targetUser.trangThai !== "locked") {
+      await prisma.nguoiDungCSR.update({ where: { maNV: id }, data: { trangThai: "locked" } });
+      await audit(session.user.id, "NguoiDungCSR", id, "ngung_hoat_dong", { trangThai: { cu: targetUser.trangThai, moi: "locked" } });
     }
-
-    // 4. Cuối cùng xóa người dùng
-    await prisma.nguoiDungCSR.delete({ where: { maNV: id } });
-    
-    await audit(session.user.id, "NguoiDungCSR", id, "xoa", {});
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, trangThai: "locked" });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Lỗi" }, { status: 500 });
   }

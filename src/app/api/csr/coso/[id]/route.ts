@@ -55,25 +55,26 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   }
 }
 
-// Xoá cứng khỏi hệ thống và cascade xóa các dữ liệu con
+/* KHÔNG xoá dây chuyền dữ liệu bệnh nhân. Trước đây xoá cơ sở = xoá cứng toàn bộ hồ sơ + đợt khám của
+   bệnh viện. Giờ: cơ sở đã có đợt khám / hồ sơ thì chỉ KHOÁ (dữ liệu giữ nguyên, mở lại được);
+   chỉ cơ sở trống (tạo nhầm) mới được xoá hẳn. */
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getServerSession(authOptions);
   if (!session || !can(session.user.role, "admin.masterdata")) return NextResponse.json({ error: "Không đủ quyền" }, { status: 403 });
   const { id } = await params;
   const prisma = getPrisma();
   try {
-    // 1. Gỡ liên kết của nhân viên khỏi cơ sở này trước khi xóa
-    await prisma.nguoiDungCSR.updateMany({ where: { coSoId: id }, data: { coSoId: null } });
-    
-    // 2. Xóa toàn bộ Hồ sơ bệnh nhân của Cơ sở này
-    await prisma.hoSoBenhNhan.deleteMany({ where: { coSoId: id } });
-    
-    // 3. Xóa toàn bộ Buổi khám của Cơ sở này
-    await prisma.buoiKham.deleteMany({ where: { coSoId: id } });
-    
-    // 4. Xóa Cơ sở
+    const [soDot, soHoSo, soNguoi] = await Promise.all([
+      prisma.buoiKham.count({ where: { coSoId: id } }),
+      prisma.hoSoBenhNhan.count({ where: { coSoId: id } }),
+      prisma.nguoiDungCSR.count({ where: { coSoId: id } }),
+    ]);
+    if (soDot > 0 || soHoSo > 0 || soNguoi > 0) {
+      await prisma.coSo.update({ where: { id }, data: { trangThai: "inactive" } });
+      await audit(session.user.id, "CoSo", id, "ngung_hoat_dong", { soDot, soHoSo, soNguoi });
+      return NextResponse.json({ ok: true, khoa: true, message: "Cơ sở đã có dữ liệu nên chỉ được khoá, không xoá" });
+    }
     await prisma.coSo.delete({ where: { id } });
-    
     await audit(session.user.id, "CoSo", id, "xoa", {});
     return NextResponse.json({ ok: true });
   } catch (e) {
