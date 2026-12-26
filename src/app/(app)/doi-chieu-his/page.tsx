@@ -70,6 +70,12 @@ function CompactStatCard({ label, value, sub, icon: Icon, tone }: {
   );
 }
 
+/** Ca mổ HIS đã khớp hồ sơ CSR nhưng CSR chưa ghi đã mổ (kể cả ca chỉ khớp họ tên + năm sinh cần kiểm tra). */
+function laCanGhi(r: HisRow): boolean {
+  if (!r.matchedCsr || r.choMo || r.cccdConflict) return false;
+  return !r.matchedCsr.daMo && !r.matchedCsr.confirmed;
+}
+
 export default function DoiChieuHisPage() {
   const { addToast } = useToast();
   const confirm = useConfirm();
@@ -84,7 +90,7 @@ export default function DoiChieuHisPage() {
   const [dailySummary, setDailySummary] = useState<any>(null);
   const [hasScannedDaily, setHasScannedDaily] = useState<boolean>(false);
   const [dailySearch, setDailySearch] = useState<string>("");
-  const [dailyFilterStatus, setDailyFilterStatus] = useState<"all" | "pending" | "unlinked" | "linked" | "mat2" | "choMo" | "nomatch">("all");
+  const [dailyFilterStatus, setDailyFilterStatus] = useState<"all" | "canGhi" | "linked" | "choMo" | "nomatch">("all");
   const [syncingAll, setSyncingAll] = useState<boolean>(false);
 
   // Tab 1: Batch Check state (Mặc định chọn tháng hiện tại)
@@ -894,11 +900,11 @@ export default function DoiChieuHisPage() {
     return {
       all: dailyList.length,
       nomatch: dailyList.filter((r) => !r.matchedCsr && !r.choMo).length,
-      pending: caCsr.filter((r) => (r.matchedCsr.matchType === "partial" || r.matchedCsr.isKhuyetCccd) && !r.matchedCsr.confirmed).length,
-      // Mắt 2 tự lưu nên không nằm trong "Cần cập nhật" / nút Đồng bộ
+      /** Còn phải ghi đã mổ vào CSR: khớp chắc (nút Ghi đã mổ) + chỉ khớp tên/năm sinh (nút Kiểm tra & ghi) */
+      canGhi: caCsr.filter(laCanGhi).length,
+      // Khớp CCCD, chưa ghi — nút "Ghi N ca khớp CCCD" (Mắt 2 tự lưu nên không gộp vào)
       unlinked: caCsr.filter((r) => r.matchedCsr.matchType === "exact" && !r.matchedCsr.daMo && !laMat2(r)).length,
       linked: caCsr.filter((r) => r.matchedCsr.daMo || r.matchedCsr.confirmed).length,
-      mat2: caCsr.filter((r) => r.isMat2 || (r.lanMo && r.lanMo >= 2)).length,
       choMo: dailyList.filter((r) => r.matchedCsr && r.choMo).length,
     };
   }, [dailyList]);
@@ -917,14 +923,10 @@ export default function DoiChieuHisPage() {
 
     if (dailyFilterStatus === "nomatch") {
       result = result.filter((r) => !r.matchedCsr);
-    } else if (dailyFilterStatus === "pending") {
-      result = result.filter((r) => (r.matchedCsr?.matchType === "partial" || r.matchedCsr?.isKhuyetCccd) && !r.matchedCsr?.confirmed);
-    } else if (dailyFilterStatus === "unlinked") {
-      result = result.filter((r) => r.matchedCsr?.matchType === "exact" && !r.matchedCsr?.daMo && !(r.isMat2 || (r.lanMo && r.lanMo >= 2)));
+    } else if (dailyFilterStatus === "canGhi") {
+      result = result.filter(laCanGhi);
     } else if (dailyFilterStatus === "linked") {
       result = result.filter((r) => r.matchedCsr && (r.matchedCsr.daMo || r.matchedCsr.confirmed));
-    } else if (dailyFilterStatus === "mat2") {
-      result = result.filter((r) => Boolean(r.isMat2 || (r.lanMo && r.lanMo >= 2)));
     }
 
     if (dailySearch.trim()) {
@@ -1092,7 +1094,7 @@ export default function DoiChieuHisPage() {
             // Chưa mổ thật thì không cho đánh dấu — đợi phòng mổ ghi sổ rồi quét lại
             return (
               <span className="text-[11px] font-semibold text-[var(--amber-deep)]" title="Phòng mổ ghi sổ xong thì ca này hiện ở danh sách mổ để đánh dấu">
-                Chờ ghi sổ mổ
+                Chờ phòng mổ ghi sổ
               </span>
             );
           }
@@ -1123,14 +1125,14 @@ export default function DoiChieuHisPage() {
                 onClick={() => setCompareRow(r)}
                 disabled={linkingId === r.matchedCsr.id}
                 className="h-8 px-3 whitespace-nowrap bg-[var(--amber)] hover:bg-[var(--amber-deep)] text-white text-[12px] font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                title="1 trong 2 bên khuyết CCCD: Bấm xác nhận sau khi kiểm tra đúng bệnh nhân"
+                title="Chỉ khớp họ tên + năm sinh (thiếu CCCD hoặc lệch ngày sinh): mở bảng so sánh, kiểm tra đúng người rồi ghi"
               >
                 {linkingId === r.matchedCsr.id ? (
                   <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                 ) : (
                   <CheckCircle2 className="w-3.5 h-3.5" />
                 )}
-                <span>Xác nhận mổ</span>
+                <span>Kiểm tra &amp; ghi</span>
               </button>
             );
           }
@@ -1142,7 +1144,7 @@ export default function DoiChieuHisPage() {
                   }`}
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{isSecondEye ? "Đã lưu (Mắt 2)" : isPartial ? "Đã xác nhận" : "Đã lưu CSR"}</span>
+                <span>Đã ghi</span>
               </span>
             );
           }
@@ -1153,17 +1155,15 @@ export default function DoiChieuHisPage() {
               data-no-row-click
               onClick={() => linkDailyPatient(r, false)}
               disabled={linkingId === r.matchedCsr.id}
-              className={`h-8 px-3 whitespace-nowrap text-[12px] font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 text-white ${isSecondEye ? "bg-[var(--violet)] hover:bg-[var(--violet-deep)]" : "bg-[var(--teal-deep)] hover:bg-[var(--teal)]"
-                }`}
+              title={isSecondEye ? "Khớp CCCD — ghi ca mổ mắt 2 vào CSR" : "Khớp CCCD + họ tên + ngày sinh — ghi đã mổ vào CSR"}
+              className="h-8 px-3 whitespace-nowrap text-[12px] font-semibold rounded-lg inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 text-white bg-[var(--teal-deep)] hover:bg-[var(--teal)]"
             >
               {linkingId === r.matchedCsr.id ? (
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              ) : isSecondEye ? (
-                <Eye className="w-3.5 h-3.5" />
               ) : (
                 <Check className="w-3.5 h-3.5 stroke-[3]" />
               )}
-              <span>{isSecondEye ? "Lưu Mắt 2" : "Đánh dấu mổ"}</span>
+              <span>Ghi đã mổ</span>
             </button>
           );
         },
@@ -1771,14 +1771,14 @@ export default function DoiChieuHisPage() {
                 tone="teal"
               />
               <CompactStatCard
-                label="Cần cập nhật CSR"
+                label="Cần ghi đã mổ"
                 value={dailySummary.unlinkedMatched.toLocaleString("vi-VN")}
-                sub="Chưa đánh dấu mổ"
+                sub="Có hồ sơ CSR, chưa ghi"
                 icon={Zap}
                 tone="amber"
               />
               <CompactStatCard
-                label="Đã ghi nhận Đã mổ"
+                label="Đã ghi đã mổ"
                 value={dailySummary.alreadyLinked.toLocaleString("vi-VN")}
                 sub="Đã lưu vào CSR"
                 icon={CheckCircle2}
@@ -1801,34 +1801,17 @@ export default function DoiChieuHisPage() {
                   >
                     Tất cả ({dailyCounts.all})
                   </button>
-                  {dailyCounts.pending > 0 && (
+                  {dailyCounts.canGhi > 0 && (
                     <button
                       type="button"
-                      onClick={() => setDailyFilterStatus("pending")}
-                      title="Ca khuyết CCCD (chỉ khớp Họ tên + Năm sinh) cần xác nhận thủ công"
-                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${dailyFilterStatus === "pending"
-                          ? "bg-[var(--amber)] text-white shadow-2xs"
-                          : "bg-[var(--amber-soft)] text-[var(--amber-deep)] hover:bg-[var(--amber)]/15 border border-[var(--amber)]/40"
+                      onClick={() => setDailyFilterStatus("canGhi")}
+                      title="Ca đã khớp hồ sơ CSR nhưng chưa ghi đã mổ"
+                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${dailyFilterStatus === "canGhi" ? "bg-[var(--amber-deep)] text-white shadow-2xs" : "bg-[var(--amber-soft)] text-[var(--amber-deep)] hover:bg-[var(--amber)]/15 border border-[var(--amber)]/40"
                         }`}
                     >
-                      <AlertTriangle className="w-3.5 h-3.5 text-[var(--amber-deep)]" />
-                      <span>Chờ xác nhận</span>
-                      <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono font-black ${dailyFilterStatus === "pending" ? "bg-white/25 text-white" : "bg-[var(--amber)]/25 text-[var(--amber-deep)]"}`}>
-                        {dailyCounts.pending}
-                      </span>
-                    </button>
-                  )}
-                  {dailyCounts.unlinked > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setDailyFilterStatus("unlinked")}
-                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${dailyFilterStatus === "unlinked" ? "bg-[var(--navy)] text-white shadow-2xs" : "bg-[var(--surface)] text-[var(--navy)] hover:bg-[var(--navy-soft)] border border-[var(--navy-200)]"
-                        }`}
-                    >
-                      <Zap aria-hidden="true" className="w-3.5 h-3.5" />
-                      <span>Cần cập nhật CSR</span>
-                      <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono font-black ${dailyFilterStatus === "unlinked" ? "bg-white/25 text-white" : "bg-[var(--navy)]/10 text-[var(--navy)]"}`}>
-                        {dailyCounts.unlinked}
+                      <span>Cần ghi</span>
+                      <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono font-black ${dailyFilterStatus === "canGhi" ? "bg-white/25 text-white" : "bg-[var(--amber)]/25 text-[var(--amber-deep)]"}`}>
+                        {dailyCounts.canGhi}
                       </span>
                     </button>
                   )}
@@ -1838,22 +1821,8 @@ export default function DoiChieuHisPage() {
                     className={`px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer ${dailyFilterStatus === "linked" ? "bg-[var(--green)] text-white shadow-2xs" : "bg-[var(--surface)] text-[var(--green-deep)] hover:bg-[var(--green-soft)] border border-[var(--green)]/30"
                       }`}
                   >
-                    Đã lưu CSR ({dailyCounts.linked})
+                    Đã ghi ({dailyCounts.linked})
                   </button>
-                  {dailyCounts.mat2 > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setDailyFilterStatus("mat2")}
-                      className={`px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${dailyFilterStatus === "mat2" ? "bg-[var(--violet-deep)] text-white shadow-2xs" : "bg-[var(--surface)] text-[var(--violet-deep)] hover:bg-[var(--violet-soft)] border border-[var(--violet)]/30"
-                        }`}
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>Mắt 2</span>
-                      <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono font-black ${dailyFilterStatus === "mat2" ? "bg-white/25 text-white" : "bg-[var(--violet)]/15 text-[var(--violet-deep)]"}`}>
-                        {dailyCounts.mat2}
-                      </span>
-                    </button>
-                  )}
                   {dailyCounts.nomatch > 0 && (
                     <button
                       type="button"
@@ -1862,7 +1831,7 @@ export default function DoiChieuHisPage() {
                       className={`px-2.5 py-1 rounded-md text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${dailyFilterStatus === "nomatch" ? "bg-[var(--ink-soft)] text-white shadow-2xs" : "bg-[var(--surface)] text-[var(--ink-soft)] hover:bg-[var(--surface-hover)] border border-[var(--line)]"
                         }`}
                     >
-                      <span>Chưa khớp CSR</span>
+                      <span>Không có hồ sơ CSR</span>
                       <span className={`px-1.5 py-0.2 rounded-full text-[11px] font-mono font-black ${dailyFilterStatus === "nomatch" ? "bg-white/25 text-white" : "bg-[var(--surface-hover)] text-[var(--ink-soft)]"}`}>
                         {dailyCounts.nomatch}
                       </span>
@@ -1902,14 +1871,15 @@ export default function DoiChieuHisPage() {
                       type="button"
                       onClick={syncAllDailyUnlinked}
                       disabled={syncingAll}
-                      className="btn bg-gradient-to-r from-amber-600 to-amber-700 hover:from-amber-700 hover:to-amber-800 text-white px-3 h-8 rounded-lg font-bold text-xs inline-flex items-center gap-1.5 shadow-2xs cursor-pointer whitespace-nowrap disabled:opacity-50"
+                      title="Ghi đã mổ một lần cho mọi ca khớp đủ CCCD + họ tên + ngày sinh"
+                      className="btn bg-[var(--teal-deep)] hover:bg-[var(--teal)] text-white px-3 h-8 rounded-lg font-bold text-xs inline-flex items-center gap-1.5 shadow-2xs cursor-pointer whitespace-nowrap disabled:opacity-50"
                     >
                       {syncingAll ? (
                         <RefreshCw className="w-3.5 h-3.5 animate-spin" />
                       ) : (
-                        <Zap className="w-3.5 h-3.5" />
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
                       )}
-                      <span>Đồng bộ {dailyCounts.unlinked} ca</span>
+                      <span>Ghi {dailyCounts.unlinked} ca khớp CCCD</span>
                     </button>
                   )}
                 </div>
