@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useBackToClose } from "@/lib/useBackToClose";
 import {
   X,
   Loader2,
@@ -198,6 +199,9 @@ export function PatientInfoModal({ hoSoId, onClose }: { hoSoId: string; onClose:
     })();
     return () => { active = false; };
   }, [hoSoId]);
+
+  // Nút Back của trình duyệt đóng hồ sơ, quay về danh sách đang xem.
+  useBackToClose(true, onClose);
 
   /* Esc chỉ đóng modal này — chặn ở pha capture để modal danh sách phía dưới không đóng theo. */
   useEffect(() => {
@@ -608,6 +612,7 @@ export function PatientHistoryModal({ hoSoId, onClose }: { hoSoId: string; onClo
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  useBackToClose(true, onClose);
 
   const loadHistory = async () => {
     setLoading(true);

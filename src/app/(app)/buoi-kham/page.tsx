@@ -1574,7 +1574,7 @@ export default function BuoiKhamPage() {
         title="Tổ chức đợt khám mới"
         subtitle="Tạo lịch khám tầm soát ngoại viện tại cơ sở y tế"
         icon={CalendarDays}
-        maxWidth="max-w-[580px]"
+        maxWidth="max-w-[860px]"
         noPadding
       >
         <form onSubmit={create} className="p-5 sm:p-6 space-y-4 bg-[var(--surface)]">
@@ -1591,13 +1591,15 @@ export default function BuoiKhamPage() {
             onNgayKetThuc={setNgayKetThuc}
           />
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="Xã / phường" required hint="Địa bàn tiếp nhận">
             <input value={xa} onChange={(e) => setXa(e.target.value)} required className="input-field h-10" placeholder="VD: Vĩnh Thạnh" />
           </Field>
 
-          <Field label="Địa điểm khám (= Điểm khám trên phiếu)" required hint="In trên phiếu khám của bệnh nhân">
+          <Field label="Địa điểm khám" required hint="In trên phiếu khám">
             <input value={diaDiem} onChange={(e) => setDiaDiem(e.target.value)} required className="input-field h-10" placeholder="VD: Trạm y tế / UBND xã…" />
           </Field>
+          </div>
 
           <Field label="Bác sĩ khám / chỉ định" required hint="Chọn 1 hoặc nhiều bác sĩ tham gia đoàn">
             <DoctorMultiSelect
@@ -1630,7 +1632,7 @@ export default function BuoiKhamPage() {
         title="Chỉnh sửa đợt khám"
         subtitle={editModal ? fmtBuoiKhamName(editModal) : ""}
         icon={Pencil}
-        maxWidth="max-w-[580px]"
+        maxWidth="max-w-[860px]"
         noPadding
       >
         <form onSubmit={handleSaveEdit} className="p-5 sm:p-6 space-y-4 bg-[var(--surface)]">
@@ -1647,6 +1649,7 @@ export default function BuoiKhamPage() {
             onNgayKetThuc={setEditNgayKetThuc}
           />
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <Field label="Xã / phường" required hint="Địa bàn tiếp nhận">
             <input value={editXa} onChange={(e) => setEditXa(e.target.value)} required className="input-field h-10" placeholder="VD: Vĩnh Thạnh" />
           </Field>
@@ -1654,6 +1657,7 @@ export default function BuoiKhamPage() {
           <Field label="Địa điểm khám" required hint="In trên phiếu khám">
             <input value={editDiaDiem} onChange={(e) => setEditDiaDiem(e.target.value)} required className="input-field h-10" placeholder="VD: Trạm y tế..." />
           </Field>
+          </div>
 
           <Field label="Bác sĩ khám / chỉ định" required hint="Chọn 1 hoặc nhiều bác sĩ tham gia đoàn">
             <DoctorMultiSelect

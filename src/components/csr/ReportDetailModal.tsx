@@ -28,6 +28,7 @@ import {
   useDataContext,
 } from "@/components/data";
 import { cn } from "@/lib/utils";
+import { useBackToClose } from "@/lib/useBackToClose";
 
 export interface ReportModalTarget {
   type: string;
@@ -158,6 +159,7 @@ export default function ReportDetailModal({
 
   // Modal xem chi tiết hồ sơ bệnh nhân
   const [selectedHoSoId, setSelectedHoSoId] = useState<string | null>(null);
+  useBackToClose(open, onClose);
 
   const isSessionView = target?.type === "kpi_soBuoi";
 

@@ -14,6 +14,7 @@ import { useToast } from "@/components/providers/ToastProvider";
 import { DataView, DataToolbar, DataTable, DataPagination } from "@/components/data";
 import { type ColumnDef } from "@tanstack/react-table";
 import { PatientInfoModal } from "@/components/csr/PatientModals";
+import { useBackToClose } from "@/lib/useBackToClose";
 import { cn } from "@/lib/utils";
 
 interface BuoiKhamSummary {
@@ -63,6 +64,7 @@ export default function BuoiKhamPatientsModal({
   const [selectedHoSoId, setSelectedHoSoId] = useState<string | null>(null);
   const [exportingFormat, setExportingFormat] = useState<string | null>(null);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  useBackToClose(open, onClose);
   const exportMenuRef = React.useRef<HTMLDivElement>(null);
 
   useEffect(() => {

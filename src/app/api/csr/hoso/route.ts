@@ -6,7 +6,7 @@ import { can } from "@/lib/permissions";
 import { genMaBN, getNextMaSeq } from "@/lib/maBN";
 import { audit } from "@/lib/audit";
 import { triggerSync } from "@/lib/syncWorker";
-import { bhytLevel } from "@/lib/csr";
+import { bhytLevel, bacSiDon } from "@/lib/csr";
 import { broadcastEvent } from "@/lib/events";
 import { dotBiKhoa, duocSuaSauNgayKham, THONG_BAO_KHOA } from "@/lib/khoaSua";
 
@@ -191,7 +191,8 @@ export async function POST(request: Request) {
             cccd: b.cccd || null, diaChi: b.diaChi || null, sdt: b.sdt || null,
             sdtNguoiNha: b.sdtNguoiNha || null, bhyt: b.bhyt || null,
             mucHuongBHYT, khuPho: b.khuPho || null, xaPhuong: b.xaPhuong || null,
-            bacSiChiDinh: buoiKham.bacSiKham || null,
+            // Đoàn 1 bác sĩ → gán sẵn; đoàn nhiều bác sĩ → để trống, chọn đúng người lúc khám.
+            bacSiChiDinh: bacSiDon(buoiKham.bacSiKham),
             trangThai: "TiepNhan", createdBy: session.user.id,
           },
           include: { buoiKham: true, coSo: COSO_AN_TOAN, tuVanVien: NGUOI_DUNG_AN_TOAN },

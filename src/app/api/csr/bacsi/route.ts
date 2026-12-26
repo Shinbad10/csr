@@ -103,8 +103,9 @@ export async function GET(request: Request) {
     // Bổ sung bác sĩ từ hồ sơ bệnh nhân
     for (const hs of hsDoctors) {
       if (!hs.bacSiChiDinh) continue;
-      const name = hs.bacSiChiDinh.trim();
-      if (name.length >= 3) {
+      // Hồ sơ cũ có thể lưu cả chuỗi đoàn "BS A, BS B" → tách từng người, không gợi ý nguyên chuỗi.
+      const parts = hs.bacSiChiDinh.split(/[,;\n]+/).map((s) => s.trim()).filter((s) => s.length >= 3);
+      for (const name of parts) {
         const key = name.toLowerCase();
         if (!map.has(key)) {
           map.set(key, { maNV: `BS-${Date.now().toString().slice(-4)}`, hoTen: name, maHIS: null, coSoId });

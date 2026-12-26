@@ -6,7 +6,7 @@ import { can, canAny, type Capability } from "@/lib/permissions";
 import { inferNextState } from "@/lib/stateMachine";
 import { audit } from "@/lib/audit";
 import { triggerSync } from "@/lib/syncWorker";
-import { parseDiag, apDungXacNhanMo } from "@/lib/csr";
+import { parseDiag, apDungXacNhanMo, bacSiDon } from "@/lib/csr";
 import { parseFieldConfig, isFieldOn, huongXuTriToKhuyenNghi } from "@/lib/formFields";
 import { broadcastEvent } from "@/lib/events";
 import { dotBiKhoa, duocSuaSauNgayKham, truongPhieuKhamBiDoi, soSanhCuMoi, THONG_BAO_KHOA } from "@/lib/khoaSua";
@@ -211,8 +211,10 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     // "Hướng xử trí" đồng bộ sang khuyenNghi để giữ nguyên luồng Tư vấn / Theo dõi / Báo cáo
     if (body.huongXuTri !== undefined) update.khuyenNghi = huongXuTriToKhuyenNghi(body.huongXuTri);
 
-    if (update.bacSiChiDinh === undefined && !current.bacSiChiDinh && current.buoiKham?.bacSiKham) {
-      update.bacSiChiDinh = current.buoiKham.bacSiKham;
+    // Chỉ tự điền khi đoàn có đúng 1 bác sĩ — không gán cả chuỗi đoàn nhiều người.
+    if (update.bacSiChiDinh === undefined && !current.bacSiChiDinh) {
+      const motBacSi = bacSiDon(current.buoiKham?.bacSiKham);
+      if (motBacSi) update.bacSiChiDinh = motBacSi;
     }
 
     // BR-07

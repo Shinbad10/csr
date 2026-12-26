@@ -17,7 +17,7 @@ import { can, roleLabel } from "@/lib/permissions";
 import { dotBiKhoa, duocSuaSauNgayKham } from "@/lib/khoaSua";
 import {
   CHAN_DOAN, TIEN_SU_PT, tienSuPTGiaTri, tachDoKinh, ghepDoKinh, chuanDiop, KHUYEN_NGHI, THI_LUC, parseDiag, ageOf, fmtBuoiKhamName, bhytLevel, isCardNumber, statusOf, type HoSo,
-  fmtSinhTuoi, mucHuongHienThi, fmtKhoangNgayKham
+  fmtSinhTuoi, mucHuongHienThi, fmtKhoangNgayKham, bacSiDon
 } from "@/lib/csr";
 import {
   BENH_SU_OPTIONS, BENH_LY_OPTIONS, LOAI_BENH_LY_OPTIONS, HUONG_XU_TRI, MUC_HUONG_OPTS, MUC_HUONG_LABELS,
@@ -1029,7 +1029,8 @@ export default function ExamPage() {
       chieuCao: p.chieuCao || "", canNang: p.canNang || "",
       benhLy: p.benhLy || "", loaiBenhLy: parseDiag(p.loaiBenhLy ?? "[]"), loaiBenhLyKhac: p.loaiBenhLyKhac || "",
       huongXuTri: p.huongXuTri || "", huongXuTriKhac: p.huongXuTriKhac || "",
-      bacSiChiDinh: p.bacSiChiDinh || (parseDoctorList(buoiKham?.bacSiKham).length === 1 ? parseDoctorList(buoiKham?.bacSiKham)[0] : ""),
+      // Hồ sơ cũ lưu cả chuỗi đoàn "BS A, BS B" → coi như chưa chọn, bắt chọn đúng 1 người.
+      bacSiChiDinh: bacSiDon(p.bacSiChiDinh) || (parseDoctorList(buoiKham?.bacSiKham).length === 1 ? parseDoctorList(buoiKham?.bacSiKham)[0] : ""),
       // Chưa có ai tư vấn → mặc định người đang đăng nhập
       nhanVienTuVan: p.nhanVienTuVan || p.tuVanVien?.hoTen || "",
       xacNhanDieuTri: boolToChoice(p.xacNhanDieuTri), lyDoKhongDieuTri: p.lyDoKhongDieuTri || "",
@@ -1202,7 +1203,7 @@ export default function ExamPage() {
     if (on("huongXuTri") && f.huongXuTri === "Điều trị khác" && !f.huongXuTriKhac.trim()) { addToast({ type: "error", message: "Vui lòng ghi rõ nội dung Điều trị khác." }); return; }
     if (f.nhom === "A" && !f.sdt.trim()) { addToast({ type: "error", message: "Vui lòng nhập số điện thoại khi chọn Đồng ý điều trị." }); return; }
     // Bác sĩ khám bắt buộc: thiếu thì báo cáo thống kê theo bác sĩ bị trống
-    { const ds = parseDoctorList(buoiKham?.bacSiKham); if (on("bacSiChiDinh") && !(f.bacSiChiDinh.trim() || (ds.length === 1 ? ds[0] : "") || selected.bacSiChiDinh)) { addToast({ type: "error", message: "Vui lòng chọn Bác sĩ khám / cho chỉ định." }); return; } }
+    { const ds = parseDoctorList(buoiKham?.bacSiKham); if (on("bacSiChiDinh") && !(f.bacSiChiDinh.trim() || (ds.length === 1 ? ds[0] : "") || bacSiDon(selected.bacSiChiDinh))) { addToast({ type: "error", message: "Vui lòng chọn Bác sĩ khám / cho chỉ định." }); return; } }
 
     if (on("thiLuc")) {
       for (const [mat, tru, truc] of [["Mắt phải", f.truMP, f.trucMP], ["Mắt trái", f.truMT, f.trucMT]] as const) {
@@ -1251,7 +1252,7 @@ export default function ExamPage() {
     if (on("canNang")) payload.canNang = f.canNang;
     const teamDocs = parseDoctorList(buoiKham?.bacSiKham);
     const defaultDoc = teamDocs.length === 1 ? teamDocs[0] : null;
-    payload.bacSiChiDinh = f.bacSiChiDinh || defaultDoc || selected.bacSiChiDinh || null;
+    payload.bacSiChiDinh = f.bacSiChiDinh || defaultDoc || bacSiDon(selected.bacSiChiDinh) || null;
     if (on("diemKham")) payload.diemKham = buoiKham?.diaDiem || null;
     if (on("nhanVienTuVan")) payload.nhanVienTuVan = f.nhanVienTuVan || tenDangNhap || null;
     if (on("xacNhanDieuTri")) { payload.xacNhanDieuTri = choiceToBool(f.xacNhanDieuTri); payload.lyDoKhongDieuTri = f.lyDoKhongDieuTri; }
@@ -1283,7 +1284,7 @@ export default function ExamPage() {
     const teamDocs = parseDoctorList(buoiKham?.bacSiKham);
     const defaultDoc = teamDocs.length === 1 ? teamDocs[0] : null;
 
-    if (isFieldOn(cfg, "bacSiChiDinh") && !(f.bacSiChiDinh.trim() || defaultDoc || selected.bacSiChiDinh)) {
+    if (isFieldOn(cfg, "bacSiChiDinh") && !(f.bacSiChiDinh.trim() || defaultDoc || bacSiDon(selected.bacSiChiDinh))) {
       addToast({ type: "error", message: "Vui lòng chọn Bác sĩ khám / cho chỉ định trước khi lưu KQ ổn." });
       return;
     }
@@ -1308,7 +1309,7 @@ export default function ExamPage() {
       loaiBenhSuKhac: null,
       nhom: null,
       sdt: f.sdt || undefined,
-      bacSiChiDinh: f.bacSiChiDinh || defaultDoc || selected.bacSiChiDinh || null,
+      bacSiChiDinh: f.bacSiChiDinh || defaultDoc || bacSiDon(selected.bacSiChiDinh) || null,
       diemKham: buoiKham?.diaDiem || null,
       nhanVienTuVan: f.nhanVienTuVan || selected.nhanVienTuVan || tenDangNhap || null,
     };

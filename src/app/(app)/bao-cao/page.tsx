@@ -84,6 +84,7 @@ interface StatsData {
 }
 
 const STATUS_ORDER = Object.keys(STATUS);
+const KHOA_BO_LOC = "csr.baoCao.khoangNgay";
 
 // Icon từng dòng phễu "Số liệu quan trọng thống kê" (dùng cho modal chi tiết).
 const FUNNEL_ICON: Record<string, typeof Users> = {
@@ -113,6 +114,26 @@ export default function BaoCaoPage() {
 
   // Mặc định lọc theo Tháng này — đổi nhanh sang Ngày / Tuần / Quý / Năm ở bộ lọc (giống Bảng điều khiển).
   const [range, setRange] = useState<DateRange>(() => resolvePreset("thisMonth"));
+  /* Nhớ bộ lọc ngày trong phiên làm việc: rời trang (Back, mở hồ sơ, chuyển menu) rồi quay lại
+     vẫn giữ kỳ đang xem. Lựa chọn nhanh (Tháng này…) được tính lại theo ngày hiện tại. */
+  const [daKhoiPhuc, setDaKhoiPhuc] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(KHOA_BO_LOC);
+      if (raw) {
+        const r = JSON.parse(raw) as DateRange;
+        if (r && typeof r.preset === "string") {
+          // eslint-disable-next-line react-hooks/set-state-in-effect -- đọc sessionStorage chỉ làm được sau khi mount
+          setRange(r.preset === "custom" ? { from: r.from || "", to: r.to || "", preset: "custom" } : resolvePreset(r.preset));
+        }
+      }
+    } catch { /* dữ liệu hỏng → dùng mặc định */ }
+    setDaKhoiPhuc(true);
+  }, []);
+  useEffect(() => {
+    if (!daKhoiPhuc) return;
+    try { sessionStorage.setItem(KHOA_BO_LOC, JSON.stringify(range)); } catch { /* bộ nhớ đầy / bị chặn */ }
+  }, [range, daKhoiPhuc]);
 
   // State cho Modal chi tiết khi nhấp vào từng mục trên Dashboard
   const [detailTarget, setDetailTarget] = useState<ReportModalTarget | null>(null);
@@ -142,8 +163,8 @@ export default function BaoCaoPage() {
   }, [range.from, range.to, addToast]);
 
   useEffect(() => {
-    loadStats();
-  }, [loadStats]);
+    if (daKhoiPhuc) loadStats();
+  }, [loadStats, daKhoiPhuc]);
 
   const exportExcel = async (buoiKhamId?: string, format: "khamSucKhoe" | "default" = "khamSucKhoe") => {
     if (buoiKhamId) {
