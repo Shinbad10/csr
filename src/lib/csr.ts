@@ -394,15 +394,13 @@ export function classifyCSRNhom(h: {
   return { hasPathology: true, isNhomA, isNhomB, isDaMo, isDaMoTruoc, isDaDen, isDenKhongMo };
 }
 
-// Trạng thái chỉ phát sinh khi bác sĩ đã chỉ định phẫu thuật (xem inferNextState).
-const TRANG_THAI_CHI_DINH = ["CoChiDinhMo", "NhomA", "NhomB", "DaNhacLich", "DaDonVien", "DaMoHauPhau", "HuyKhongDen"];
-
 /**
  * Các bước phễu "Số liệu quan trọng thống kê" (trang Báo cáo). Mỗi bước là tập con của bước trước
  * để tỷ lệ không vượt 100%:
- * - Chỉ định: bác sĩ chỉ định phẫu thuật (khuyến nghị/hướng xử trí "Phẫu thuật", đã phân nhóm A/B).
+ * - Chỉ định: Nhóm A + Nhóm B (cùng quy tắc với thẻ Nhóm A/B). Không xét nhãn nhóm/trạng thái cũ riêng lẻ:
+ *   hồ sơ còn nhãn "Nhóm B" nhưng hướng xử trí đã đổi sang "Theo dõi" thì không còn chỉ định mổ.
  * - Dự kiến: người đồng ý lên BV mổ (Nhóm A).
- * - Đã lên: đã đón / đến viện (= đã mổ + đến không mổ).
+ * - Đã lên: người Nhóm A đã đón / đến viện (đã mổ + đến không mổ).
  * - Mắt 2: người đã mổ có ca mổ mắt thứ hai — HIS có ≥2 lần Phaco (`isPhaco2Lan`) hoặc ghi chú "Mắt 2".
  */
 export function classifyCSRFunnel(
@@ -410,15 +408,11 @@ export function classifyCSRFunnel(
   isPhaco2Lan = false
 ) {
   const c = classifyCSRNhom(h);
-  const isDaLen = c.isDaMo || c.isDenKhongMo;
-  const isDuKien = c.isNhomA || isDaLen;
-  const isChiDinh =
-    isDuKien ||
-    h.khuyenNghi === "Phẫu thuật" ||
-    h.huongXuTri === "Phẫu thuật" ||
-    h.nhom === "A" ||
-    h.nhom === "B" ||
-    TRANG_THAI_CHI_DINH.includes(h.trangThai || "");
+  /* Dự kiến = đúng Nhóm A (khớp thẻ Nhóm A). Đã lên chỉ đếm người Nhóm A đã đón / đến viện để phễu
+     không vượt 100% — BN Nhóm B tự đến viện không tính vào phễu (vẫn có trong "Đến không mổ"). */
+  const isDuKien = c.isNhomA;
+  const isDaLen = c.isNhomA && (c.isDaMo || c.isDenKhongMo);
+  const isChiDinh = c.isNhomA || c.isNhomB;
   const isMat2 = laMat2(c.isDaMo, isPhaco2Lan, h.ghiChuMat2);
 
   return { ...c, isChiDinh, isDuKien, isDaLen, isMat2 };
