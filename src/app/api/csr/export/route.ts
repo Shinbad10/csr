@@ -6,6 +6,7 @@ import { can } from "@/lib/permissions";
 import { HOSO_HEADER, hoSoToCells, KHAM_SUC_KHOE_HEADER, hoSoToKhamSucKhoeCells } from "@/lib/csr";
 import { buildRutGonExcelWorkbook } from "@/lib/exportRutGonExcel";
 import { buildTiepNhanExcelWorkbook } from "@/lib/exportTiepNhanExcel";
+import { buildFhfWord, fhfFileName } from "@/lib/exportFhfWord";
 import * as XLSX from "xlsx";
 
 import { DOT_CON_HIEU_LUC, HOSO_CUA_DOT_CON_HIEU_LUC } from "@/lib/dotKham";
@@ -13,7 +14,10 @@ const dateStr = (d?: Date | string | null) => (d ? new Date(d) : new Date()).toI
 const cleanXa = (xa: string | undefined, fallback: string) =>
   (xa || fallback).replace(/[^a-zA-Z0-9_À-ɏḀ-ỿ]/g, "_");
 
-function xlsxResponse(body: BodyInit, fileName: string) {
+const MIME_XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const MIME_DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+function fileResponse(body: BodyInit, fileName: string, mime = MIME_XLSX) {
   const asciiName = fileName
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
@@ -23,7 +27,7 @@ function xlsxResponse(body: BodyInit, fileName: string) {
   return new Response(body, {
     status: 200,
     headers: {
-      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Type": mime,
       "Content-Disposition": `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
       "Cache-Control": "private, no-store",
     },
@@ -54,15 +58,18 @@ export async function GET(request: Request) {
   if ((gte && isNaN(gte.getTime())) || (lte && isNaN(lte.getTime())))
     return NextResponse.json({ error: "Khoảng ngày không hợp lệ" }, { status: 400 });
 
+  if (format === "fhf" && !buoiKhamId)
+    return NextResponse.json({ error: "Mẫu FHF xuất theo từng đợt khám — hãy chọn một đợt" }, { status: 400 });
+
   try {
     const prisma = getPrisma();
 
     // Đợt khám phải thuộc đúng cơ sở đang xuất (và chưa bị xoá mềm).
-    let buoiKhamInfo: { xa?: string; diaDiem?: string; ngayKham?: Date } | null = null;
+    let buoiKhamInfo: { xa?: string; diaDiem?: string; ngayKham?: Date; ngayKetThuc?: Date | null } | null = null;
     if (buoiKhamId) {
       buoiKhamInfo = await prisma.buoiKham.findFirst({
         where: { id: buoiKhamId, coSoId, ...DOT_CON_HIEU_LUC },
-        select: { xa: true, diaDiem: true, ngayKham: true },
+        select: { xa: true, diaDiem: true, ngayKham: true, ngayKetThuc: true },
       });
       if (!buoiKhamInfo) return NextResponse.json({ error: "Không tìm thấy đợt khám của cơ sở này" }, { status: 404 });
     }
@@ -95,6 +102,17 @@ export async function GET(request: Request) {
       },
       orderBy: [{ buoiKhamId: "asc" }, { stt: "asc" }],
     });
+
+    // Mẫu FHF: file Word theo biểu mẫu của The Fred Hollows Foundation, mỗi đợt một file
+    if (format === "fhf" && buoiKhamInfo?.ngayKham) {
+      const dot = {
+        xa: buoiKhamInfo.xa ?? "",
+        diaDiem: buoiKhamInfo.diaDiem ?? "",
+        ngayKham: buoiKhamInfo.ngayKham,
+        ngayKetThuc: buoiKhamInfo.ngayKetThuc,
+      };
+      return fileResponse(await buildFhfWord(rows, dot), fhfFileName(dot), MIME_DOCX);
+    }
 
     if (format === "rutGon" || format === "tiepNhan") {
       const ids = rows.map((r) => r.id);
@@ -133,7 +151,7 @@ export async function GET(request: Request) {
           : await buildRutGonExcelWorkbook(rowsWithNhatKy, buoiKhamInfo);
       const buf = await excelWb.xlsx.writeBuffer();
 
-      return xlsxResponse(
+      return fileResponse(
         buf as unknown as BodyInit,
         `${format === "tiepNhan" ? "Danh_Sach_Tiep_Nhan" : "Danh_Sach_Rut_Gon"}_${cleanXa(buoiKhamInfo?.xa, format === "tiepNhan" ? "Tat_ca_dot" : "RutGon")}_${dateStr(buoiKhamInfo?.ngayKham)}.xlsx`,
       );
@@ -201,7 +219,7 @@ export async function GET(request: Request) {
       fileName = isKhamSucKhoe ? `Kham_Suc_Khoe_${xa}_${ngay}.xlsx` : `Danh_Sach_Kham_Mat_${xa}_${ngay}.xlsx`;
     }
 
-    return xlsxResponse(buf, fileName);
+    return fileResponse(buf, fileName);
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : "Lỗi" }, { status: 500 });
   }

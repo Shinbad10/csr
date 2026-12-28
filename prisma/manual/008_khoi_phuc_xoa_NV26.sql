@@ -6,16 +6,29 @@
 --   • nhật ký cuộc gọi của NV26 + nhật ký cuộc gọi của MỌI người trên các hồ sơ đó (FK cascade)
 --   • và gỡ NV26 khỏi tuVanVienMa / nguoiPhuTrachMa / nguoiChotCuoiMa của các hồ sơ khác
 --
--- Nguồn khôi phục: bản sao lưu FULL lúc 26/12/2026 06:06 (giờ VN) = 2026-12-25 23:06 UTC
---   C:\Windows\TEMP\visi_csr202612252306.bak  (trên máy chủ SQL Server)
--- Thay đổi SAU giờ sao lưu (sáng 26/12) trên 45 hồ sơ sẽ được áp lại bằng script riêng từ AuditLog.
+-- Nguồn khôi phục: bản sao lưu FULL lúc 25/12/2026 23:06 (giờ máy chủ) — tạo bởi login 'shpt' trên máy 'SERVER',
+--   ghi ra C:\Windows\TEMP\visi_csr202612252306.bak rồi phần mềm sao lưu CHUYỂN ĐI NƠI KHÁC (TEMP không còn file).
+--   Cùng lịch có sao lưu VISIHUB (từ 07/2026) — file visi_csr nằm cùng chỗ với file VISIHUB*.bak.
+-- visi_csr đang ở chế độ FULL và CHƯA TỪNG sao lưu log → log còn giữ mọi giao dịch từ 24/12 (gồm cả lệnh xoá).
+--   Sao lưu log (bước 0b) rồi khôi phục tới thời điểm 14:53 ngày 26/12 (STOPAT) là lấy lại được CẢ thay đổi
+--   sáng 26/12 — không cần áp lại từ AuditLog.
 --
 -- PHẢI CHẠY BẰNG TÀI KHOẢN sysadmin (tài khoản 'reader' của app không có quyền RESTORE).
 -- ════════════════════════════════════════════════════════════════════════════════════════════
 
 
--- ── BƯỚC 0 (LÀM NGAY): chép file .bak ra chỗ an toàn — thư mục TEMP có thể bị Windows dọn ──
---   Ví dụ: copy C:\Windows\TEMP\visi_csr2026122*.bak  D:\SaoLuu\
+-- ── BƯỚC 0a: tìm file .bak (PowerShell trên máy SERVER, quyền admin) ─────────────────────────────
+--   Get-PSDrive -PSProvider FileSystem | ForEach-Object { Get-ChildItem "$($_.Root)" -Recurse -Include "visi_csr2026*.bak","VISIHUB2026*.bak" -ErrorAction SilentlyContinue } |
+--     Select-Object FullName, Length, LastWriteTime | Sort-Object LastWriteTime
+--   Không thấy trên máy → hỏi người quản lý phần mềm sao lưu (login 'shpt', cùng lịch sao lưu SHPT_*/VISIHUB):
+--   file có thể đã được đẩy lên NAS / FTP / cloud. Cần bản visi_csr202612252306.bak (hoặc 202612242306).
+--   GIỮ LẠI bản đó: tối nay 23:06 sẽ có bản mới (đã mất dữ liệu), phần mềm có thể xoá bản cũ theo vòng quay.
+
+-- ── BƯỚC 0b (LÀM NGAY, kể cả khi chưa tìm thấy .bak): sao lưu nhật ký giao dịch ──────────────────
+-- Giữ lại toàn bộ giao dịch từ 24/12 (gồm dữ liệu trước khi bị xoá). KHÔNG đổi sang SIMPLE, KHÔNG shrink log.
+/*
+BACKUP LOG [visi_csr] TO DISK = N'D:\SaoLuu\visi_csr_log_20261226.trn' WITH STATS = 10;
+*/
 
 
 -- ── BƯỚC 1: xem tên logic của file dữ liệu trong bản sao lưu ──────────────────────────────────
@@ -24,14 +37,21 @@ RESTORE FILELISTONLY FROM DISK = N'C:\Windows\TEMP\visi_csr202612252306.bak';
 
 
 -- ── BƯỚC 2: khôi phục ra database MỚI tên visi_csr_khoiphuc (KHÔNG đè lên visi_csr) ───────────
--- Sửa <LOGIC_DATA>, <LOGIC_LOG> theo bước 1 và đường dẫn thư mục DATA của máy chủ.
+-- Sửa <LOGIC_DATA>, <LOGIC_LOG> theo bước 1, đường dẫn file .bak tìm được ở bước 0a, và thư mục DATA.
+-- Cách A (nên dùng) — bản FULL + log bước 0b, dừng ở 14:53 ngày 26/12 (1 phút trước lệnh xoá 14:54:57):
 /*
 RESTORE DATABASE [visi_csr_khoiphuc]
-  FROM DISK = N'C:\Windows\TEMP\visi_csr202612252306.bak'
+  FROM DISK = N'<DUONG_DAN>\visi_csr202612252306.bak'
   WITH MOVE N'<LOGIC_DATA>' TO N'C:\Program Files\Microsoft SQL Server\MSSQL15.MSSQLSERVER\MSSQL\DATA\visi_csr_khoiphuc.mdf',
        MOVE N'<LOGIC_LOG>'  TO N'C:\Program Files\Microsoft SQL Server\MSSQL15.MSSQLSERVER\MSSQL\DATA\visi_csr_khoiphuc_log.ldf',
-       RECOVERY, STATS = 10;
+       NORECOVERY, STATS = 10;
+RESTORE LOG [visi_csr_khoiphuc]
+  FROM DISK = N'D:\SaoLuu\visi_csr_log_20261226.trn'
+  WITH STOPAT = '2026-12-26T14:53:00', RECOVERY, STATS = 10;
 */
+-- Cách B — chỉ có file .bak (không có log): như trên nhưng bỏ RESTORE LOG và đổi NORECOVERY → RECOVERY.
+--   Khi đó thay đổi sáng 26/12 trên 45 hồ sơ phải áp lại từ AuditLog (báo lại để làm).
+-- Cấp quyền đọc cho app để kiểm tra: USE [visi_csr_khoiphuc]; CREATE USER [reader] FOR LOGIN [reader]; ALTER ROLE db_datareader ADD MEMBER [reader];
 
 
 -- ── BƯỚC 3: XEM TRƯỚC — chỉ đọc, không đổi gì ──────────────────────────────────────────────────
