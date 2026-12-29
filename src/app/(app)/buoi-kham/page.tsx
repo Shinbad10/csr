@@ -8,7 +8,7 @@ import PageHeader from "@/components/layout/PageHeader";
 import Modal from "@/components/layout/Modal";
 import {
   Plus, Search, CalendarDays, MapPin, Loader2, Check, X,
-  Stethoscope, Pencil, FolderOpen, Lock, LockOpen, FileSpreadsheet, FileText, UserCheck,
+  Stethoscope, Pencil, FolderOpen, Lock, LockOpen, FileSpreadsheet, UserCheck,
   RotateCcw, ChevronDown, Eye, CheckCheck, AlertTriangle, MoreVertical,
   ClipboardList, Clock, RefreshCw, History, Download, Layers, Trash2, Pill
 } from "lucide-react";
@@ -22,6 +22,7 @@ import { DoctorMultiSelect, parseDoctorList, formatDoctorList } from "@/componen
 import BuoiKhamPatientsModal from "@/components/csr/BuoiKhamPatientsModal";
 import DateRangeFilter, { resolvePreset, rangeLabel, type DateRange } from "@/components/csr/DateRangeFilter";
 import ToaThuocModal from "@/components/csr/ToaThuocModal";
+import FhfExportButton from "@/components/csr/FhfExportButton";
 import { SkeletonTable } from "@/components/layout/Skeleton";
 import { useToast } from "@/components/providers/ToastProvider";
 import { useConfirm } from "@/components/providers/ConfirmProvider";
@@ -209,7 +210,7 @@ function BuoiKhamRowActions({
   canReconcile?: boolean;
   reconciling?: boolean;
   exportingId: string | null;
-  onExport: (b: BuoiKham, format?: "khamSucKhoe" | "default" | "rutGon" | "tiepNhan" | "fhf") => void;
+  onExport: (b: BuoiKham, format?: "khamSucKhoe" | "default" | "rutGon" | "tiepNhan") => void;
   onEdit: (b: BuoiKham) => void;
   onComplete: (b: BuoiKham) => void;
   onViewPatients?: (b: BuoiKham) => void;
@@ -352,9 +353,6 @@ function BuoiKhamRowActions({
             <MenuItem icon={FileSpreadsheet} tone="amber" label="Mẫu rút gọn (XNĐ / KNM)" hint="5 cột: TT, Tên, Năm sinh, SĐT, Ghi chú" disabled={exportingId === b.id} onClick={pick(() => onExport(b, "rutGon"))} />
             <MenuItem icon={FileSpreadsheet} tone="teal" label="Excel khám sức khỏe" hint="Mẫu 101 cột nộp HIS / cơ quan" disabled={exportingId === b.id} onClick={pick(() => onExport(b, "khamSucKhoe"))} />
             <MenuItem icon={FileSpreadsheet} label="Excel Google Sheet" hint="Mẫu 25 cột danh sách sàng lọc" disabled={exportingId === b.id} onClick={pick(() => onExport(b, "default"))} />
-            {b.coSoId === CO_SO_MAU_FHF && (
-              <MenuItem icon={FileText} tone="navy" label="Mẫu FHF (Word)" hint="DS khám sàng lọc mắt — Fred Hollows" disabled={exportingId === b.id} onClick={pick(() => onExport(b, "fhf"))} />
-            )}
 
             {(canManage || canClinical) && (
               <>
@@ -704,7 +702,7 @@ export default function BuoiKhamPage() {
     }
   };
 
-  const handleExportBuoiKham = async (b: BuoiKham, format: "khamSucKhoe" | "default" | "rutGon" | "tiepNhan" | "fhf" = "khamSucKhoe") => {
+  const handleExportBuoiKham = async (b: BuoiKham, format: "khamSucKhoe" | "default" | "rutGon" | "tiepNhan" = "khamSucKhoe") => {
     if (exportingId) return;
     setExportingId(b.id);
     try {
@@ -737,8 +735,6 @@ export default function BuoiKhamPage() {
           ? `Danh_Sach_Rut_Gon_${cleanXa}_${dateStr}.xlsx`
           : format === "tiepNhan"
           ? `Danh_Sach_Tiep_Nhan_${cleanXa}_${dateStr}.xlsx`
-          : format === "fhf"
-          ? `Mau_FHF_${cleanXa}_${dateStr}.docx`
           : `Danh_Sach_Kham_Mat_${cleanXa}_${dateStr}.xlsx`;
       }
       a.download = filename;
@@ -748,15 +744,13 @@ export default function BuoiKhamPage() {
       window.URL.revokeObjectURL(url);
       addToast({
         type: "success",
-        title: format === "fhf" ? "Xuất Word thành công" : "Xuất Excel thành công",
+        title: "Xuất Excel thành công",
         message: format === "khamSucKhoe"
           ? `Đã tải file khám sức khỏe ${b.xa || fmtBuoiKhamName(b)} (mẫu 101 cột)`
           : format === "rutGon"
           ? `Đã tải file rút gọn ${b.xa || fmtBuoiKhamName(b)} (mẫu XNĐ / KNM)`
           : format === "tiepNhan"
           ? `Đã tải mẫu tiếp nhận ${fmtBuoiKhamName(b)} (đăng ký / không đăng ký)`
-          : format === "fhf"
-          ? `Đã tải mẫu FHF ${fmtBuoiKhamName(b)} — ca chưa có chẩn đoán ghi "Khô mắt"`
           : `Đã tải file danh sách khám mắt ${b.xa || fmtBuoiKhamName(b)} (mẫu Google Sheet)`,
       });
     } catch (err) {
@@ -1375,6 +1369,10 @@ export default function BuoiKhamPage() {
                 </div>
               )}
             </div>
+
+            {list.some((b) => b.coSoId === CO_SO_MAU_FHF) && (
+              <FhfExportButton dots={filtered.filter((b) => b.coSoId === CO_SO_MAU_FHF)} rangeText={rangeLabel(range)} />
+            )}
 
             {canManage && (
               <button type="button" onClick={() => setToaOpen(true)} className={BTN_SECONDARY} title="Toa thuốc mặc định in kèm phiếu khám">

@@ -7,8 +7,7 @@ import { parseDiag } from "./csr";
   Mẫu FHF (Word): "Danh sách khám sàng lọc các bệnh về mắt cho người cao tuổi trên địa bàn tỉnh Vĩnh Long".
   Khung lấy từ public/templates/mau-fhf.docx — dòng bệnh nhân mẫu mang các dấu {{0}}…{{20}} (21 cột),
   phần đầu có {{DIA_DIEM}} và {{NGAY}}.
-  Ghi đúng chẩn đoán hồ sơ có. Ca KHÔNG có chẩn đoán nào (chưa khám / "Chưa phát hiện bất thường") ghi
-  "Khô mắt" ở cột Khác — quy ước riêng của mẫu FHF, các mẫu xuất khác không áp dụng.
+  Ghi đúng chẩn đoán hồ sơ có; ca chưa có chẩn đoán nào thì để trống các cột chẩn đoán (không tự điền).
 */
 
 export interface FhfPatient {
@@ -32,6 +31,8 @@ export interface FhfPatient {
   khuyenNghi?: string | null;
   tienSuPhauThuat?: string | null;
   ghiChuMat2?: string | null;
+  /** Đợt của hồ sơ — khi xuất gộp nhiều đợt (theo xã / địa điểm), mốc "đã mổ trước" lấy theo ngày khám của chính đợt đó */
+  buoiKham?: { ngayKham?: Date | string | null } | null;
 }
 
 export interface FhfDotKham {
@@ -159,14 +160,12 @@ export function fhfCells(p: FhfPatient, stt: number, ngayKham: Date): string[] {
   for (const k of coGom) c[COT[k]] = nhanMat(gom[k]) || "X";
 
   const tienSu = parseDiag(p.tienSuPhauThuat ?? null);
-  const daMoHis = matDaMoTheoHis(p.ghiChuMat2, ngayKham);
+  const daMoHis = matDaMoTheoHis(p.ghiChuMat2, p.buoiKham?.ngayKham ? new Date(p.buoiKham.ngayKham) : ngayKham);
   for (const m of ["MP", "MT"] as const) {
     if (tienSu.includes(`Đục TTT (${m})`) || (daMoHis.has(m) && !dangDuc.has(m))) c[cot(COT.daMo, m)] = "X";
   }
 
   c[COT.khac] = [...khac].map(([nd, mat]) => (mat.size ? `${nhanMat(mat)}: ${nd}` : nd)).join("; ");
-  // Mẫu FHF: ca không có chẩn đoán nào → "Khô mắt" (theo yêu cầu báo cáo FHF; chỉ áp dụng ở mẫu này)
-  if (!c.slice(5).some(Boolean)) c[COT.khac] = "Khô mắt";
   return c;
 }
 
@@ -178,11 +177,20 @@ const haiSo = (n: number) => String(n).padStart(2, "0");
 const ngayChu = (d: Date) => `Ngày ${haiSo(d.getUTCDate())} tháng ${haiSo(d.getUTCMonth() + 1)} năm ${d.getUTCFullYear()}`;
 const tenXa = (xa: string) => xa.trim().replace(/^xã\s+/i, "");
 
-/** Tên file: "Xã Thạnh Phước 28-11-2026 - Trạm Y tế xã Đại Hòa Lộc.docx" */
-export function fhfFileName(dot: FhfDotKham): string {
+/** Tên file: "Xã Thạnh Phước 28-11-2026 - Trạm Y tế xã Đại Hòa Lộc.docx" (hoặc .xlsx) */
+export function fhfFileName(dot: FhfDotKham, ext: "docx" | "xlsx" = "docx"): string {
   const d = dot.ngayKham;
   const ngay = `${haiSo(d.getUTCDate())}-${haiSo(d.getUTCMonth() + 1)}-${d.getUTCFullYear()}`;
-  return `Xã ${tenXa(dot.xa)} ${ngay} - ${dot.diaDiem.trim()}`.replace(/[\\/:*?"<>|\r\n]+/g, " ").replace(/\s+/g, " ").trim() + ".docx";
+  return `Xã ${tenXa(dot.xa)} ${ngay} - ${dot.diaDiem.trim()}`.replace(/[\\/:*?"<>|\r\n]+/g, " ").replace(/\s+/g, " ").trim() + `.${ext}`;
+}
+
+/** Hai phần điền vào dòng "Địa điểm: Xã {diaDiem} …… Tỉnh Vĩnh Long ({ngay})" — dùng chung cho bản Word và Excel. */
+export function fhfDiaDiemNgay(dot: FhfDotKham): { diaDiem: string; ngay: string } {
+  const kt = dot.ngayKetThuc && dot.ngayKetThuc.getTime() > dot.ngayKham.getTime() ? dot.ngayKetThuc : null;
+  return {
+    diaDiem: `${tenXa(dot.xa)} (${dot.diaDiem.trim()})`,
+    ngay: kt ? `${ngayChu(dot.ngayKham)} đến ${ngayChu(kt).toLowerCase()}` : ngayChu(dot.ngayKham),
+  };
 }
 
 export async function buildFhfWord(patients: FhfPatient[], dot: FhfDotKham): Promise<Uint8Array<ArrayBuffer>> {
@@ -201,10 +209,9 @@ export async function buildFhfWord(patients: FhfPatient[], dot: FhfDotKham): Pro
     })
     .join("");
 
-  const kt = dot.ngayKetThuc && dot.ngayKetThuc.getTime() > dot.ngayKham.getTime() ? dot.ngayKetThuc : null;
-  const ngay = kt ? `${ngayChu(dot.ngayKham)} đến ${ngayChu(kt).toLowerCase()}` : ngayChu(dot.ngayKham);
+  const { diaDiem, ngay } = fhfDiaDiemNgay(dot);
   const phanDau = xml.slice(0, dau)
-    .replace("{{DIA_DIEM}}", () => escXml(`${tenXa(dot.xa)} (${dot.diaDiem.trim()})`))
+    .replace("{{DIA_DIEM}}", () => escXml(diaDiem))
     .replace("{{NGAY}}", () => ngay);
 
   zip.file("word/document.xml", phanDau + rows + xml.slice(cuoi));

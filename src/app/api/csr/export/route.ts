@@ -7,6 +7,8 @@ import { HOSO_HEADER, hoSoToCells, KHAM_SUC_KHOE_HEADER, hoSoToKhamSucKhoeCells 
 import { buildRutGonExcelWorkbook } from "@/lib/exportRutGonExcel";
 import { buildTiepNhanExcelWorkbook } from "@/lib/exportTiepNhanExcel";
 import { buildFhfWord, fhfFileName } from "@/lib/exportFhfWord";
+import { buildFhfExcel } from "@/lib/exportFhfExcel";
+import { buildFhfBaoCaoExcel, buildFhfBaoCaoWord, fhfBaoCaoFileName } from "@/lib/exportFhfBaoCao";
 import * as XLSX from "xlsx";
 
 import { DOT_CON_HIEU_LUC, HOSO_CUA_DOT_CON_HIEU_LUC } from "@/lib/dotKham";
@@ -43,6 +45,8 @@ export async function GET(request: Request) {
 
   const sp = new URL(request.url).searchParams;
   const buoiKhamId = sp.get("buoiKhamId") || undefined;
+  // Mẫu FHF gộp nhiều đợt (theo một xã / một địa điểm): danh sách id đợt, phân tách bằng dấu phẩy
+  const buoiKhamIds = [...new Set((sp.get("buoiKhamIds") || "").split(",").map((s) => s.trim()).filter(Boolean))];
   const trangThai = sp.get("trangThai") || undefined;
   const format = sp.get("format") || "default";
   const fromDate = sp.get("from") || undefined;
@@ -58,8 +62,11 @@ export async function GET(request: Request) {
   if ((gte && isNaN(gte.getTime())) || (lte && isNaN(lte.getTime())))
     return NextResponse.json({ error: "Khoảng ngày không hợp lệ" }, { status: 400 });
 
-  if (format === "fhf" && !buoiKhamId)
-    return NextResponse.json({ error: "Mẫu FHF xuất theo từng đợt khám — hãy chọn một đợt" }, { status: 400 });
+  const isFhf = format === "fhf" || format === "fhfExcel" || format === "fhfBaoCao";
+  if (isFhf && !buoiKhamId && !buoiKhamIds.length)
+    return NextResponse.json({ error: "Mẫu FHF: hãy chọn xã hoặc địa điểm cần xuất" }, { status: 400 });
+  if (buoiKhamIds.length > 500)
+    return NextResponse.json({ error: "Quá nhiều đợt khám trong một lần xuất" }, { status: 400 });
 
   try {
     const prisma = getPrisma();
@@ -91,26 +98,59 @@ export async function GET(request: Request) {
           { coSoId },
           { buoiKham: { coSoId } }, // hồ sơ và đợt khám cùng cơ sở: chặn dữ liệu lệch chéo cơ sở
           buoiKhamId ? { buoiKhamId } : {},
+          buoiKhamIds.length ? { buoiKhamId: { in: buoiKhamIds } } : {},
           trangThai ? { trangThai } : {},
           dotTrongKhoang ? { buoiKham: dotTrongKhoang } : {},
           HOSO_CUA_DOT_CON_HIEU_LUC, // bỏ hồ sơ thuộc đợt khám đã xoá mềm
         ],
       },
       include: {
-        buoiKham: { select: { id: true, ngayKham: true, xa: true, diaDiem: true, ghiChu: true, bacSiKham: true } },
+        buoiKham: { select: { id: true, ngayKham: true, ngayKetThuc: true, xa: true, diaDiem: true, ghiChu: true, bacSiKham: true } },
         tuVanVien: { select: { hoTen: true } },
       },
       orderBy: [{ buoiKhamId: "asc" }, { stt: "asc" }],
     });
 
-    // Mẫu FHF: file Word theo biểu mẫu của The Fred Hollows Foundation, mỗi đợt một file
-    if (format === "fhf" && buoiKhamInfo?.ngayKham) {
+    // Mẫu FHF (The Fred Hollows Foundation): "fhf" = Word theo file mẫu, "fhfExcel" = Excel cùng bố cục.
+    // Một đợt (buoiKhamId) hoặc gộp các đợt của một xã / một địa điểm (buoiKhamIds) thành một danh sách.
+    if (isFhf && buoiKhamIds.length) {
+      const dots = await prisma.buoiKham.findMany({
+        where: { id: { in: buoiKhamIds }, coSoId, ...DOT_CON_HIEU_LUC },
+        select: { xa: true, diaDiem: true, ngayKham: true, ngayKetThuc: true },
+      });
+      if (!dots.length) return NextResponse.json({ error: "Không tìm thấy đợt khám của cơ sở này" }, { status: 404 });
+      const gop = (vals: (string | null | undefined)[]) =>
+        [...new Map(vals.map((v) => (v || "").trim()).filter(Boolean).map((v) => [v.toLowerCase(), v])).values()].join(", ");
+      buoiKhamInfo = {
+        xa: gop(dots.map((d) => d.xa?.replace(/^xã\s+/i, ""))),
+        diaDiem: gop(dots.map((d) => d.diaDiem)),
+        ngayKham: new Date(Math.min(...dots.map((d) => d.ngayKham.getTime()))),
+        ngayKetThuc: new Date(Math.max(...dots.map((d) => (d.ngayKetThuc ?? d.ngayKham).getTime()))),
+      };
+      const ngayDot = (r: (typeof rows)[number]) => (r.buoiKham?.ngayKham ? new Date(r.buoiKham.ngayKham).getTime() : 0);
+      rows.sort((a, b) => ngayDot(a) - ngayDot(b)); // sort ổn định: trong cùng đợt vẫn theo STT
+
+      // Báo cáo số liệu (mẫu của bệnh viện gửi FHF) cho đúng xã / địa điểm đã chọn
+      if (format === "fhfBaoCao") {
+        const inp = {
+          diaDiem: (sp.get("gom") === "diaDiem" ? buoiKhamInfo.diaDiem : buoiKhamInfo.xa) || "",
+          ngay: buoiKhamInfo.ngayKetThuc ?? buoiKhamInfo.ngayKham!,
+          patients: rows,
+        };
+        if (sp.get("dinhDang") === "word")
+          return fileResponse(await buildFhfBaoCaoWord(inp), fhfBaoCaoFileName(inp.diaDiem, inp.ngay, "docx"), MIME_DOCX);
+        return fileResponse((await buildFhfBaoCaoExcel(inp)) as unknown as BodyInit, fhfBaoCaoFileName(inp.diaDiem, inp.ngay, "xlsx"));
+      }
+    }
+    if (isFhf && buoiKhamInfo?.ngayKham) {
       const dot = {
         xa: buoiKhamInfo.xa ?? "",
         diaDiem: buoiKhamInfo.diaDiem ?? "",
         ngayKham: buoiKhamInfo.ngayKham,
         ngayKetThuc: buoiKhamInfo.ngayKetThuc,
       };
+      if (format === "fhfExcel")
+        return fileResponse((await buildFhfExcel(rows, dot)) as unknown as BodyInit, fhfFileName(dot, "xlsx"));
       return fileResponse(await buildFhfWord(rows, dot), fhfFileName(dot), MIME_DOCX);
     }
 
