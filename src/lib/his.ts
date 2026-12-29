@@ -5,6 +5,7 @@ import { isReportValidSurgery, csrCtXacNhan, type HisCtXacNhan } from "./csr";
 import { decryptSecret } from "./secret";
 import { autoEncryptCoSo } from "./coso";
 import { DOT_CON_HIEU_LUC } from "./dotKham";
+import { foldName, tenKhopHis } from "@/lib/his-ten";
 
 export interface HISCheckResult {
   found: boolean;
@@ -108,15 +109,23 @@ export function clearHisDown(coSoId?: string) {
 }
 
 // ── Chuẩn hoá để đối chiếu giữa CSR và HIS ────────────────────────────────
-export const foldName = (s?: string | null) =>
-  (s || "")
-    .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
-    .replace(/đ/g, "d")
-    .replace(/Đ/g, "D")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
+export { foldName, tenKhopHis };
+
+/** Dòng đánh dấu "hồ sơ này KHÔNG phải BN HIS mã …" — ghi khi người dùng hủy liên kết, đối chiếu sau bỏ qua mã đó. */
+export const DAU_CHAN_HIS = "[✗ Không phải BN HIS]:";
+export function maHisBiChan(note?: string | null): Set<string> {
+  const kq = new Set<string>();
+  for (const m of (note || "").matchAll(/\[✗ Không phải BN HIS\]:\s*([^\n]+)/g))
+    for (const ma of m[1].split(/[,;\s]+/)) if (ma.trim()) kq.add(ma.trim());
+  return kq;
+}
+export function ghiChanHis(note: string | null | undefined, maHIS: string): string {
+  const ds = maHisBiChan(note);
+  ds.add(maHIS.trim());
+  const sach = (note || "").split("\n").filter((l) => !l.trim().startsWith(DAU_CHAN_HIS)).join("\n").trim();
+  const dong = `${DAU_CHAN_HIS} ${[...ds].join(", ")}`;
+  return sach ? `${dong}\n${sach}` : dong;
+}
 
 /** Chỉ giữ chữ số. Dùng cho CCCD/CMND/BHYT */
 export const foldId = (s?: string | null) => (s || "").replace(/\D/g, "");
@@ -317,6 +326,22 @@ export async function fetchHisLichSuMo(pool: sql.ConnectionPool, maHIS: string):
     out.push({ gioMo, phongMo: t(r.phongMo), khoa: t(r.khoa), phauThuat, mat, chanDoan });
   }
   return out;
+}
+
+/** Bỏ mọi phần do đối chiếu HIS ghi vào ghi chú: khối "[HIS]: …" (kèm các dòng "•"), "[Mắt 2]: …",
+ *  "[✓ Đã xác nhận khớp HIS]" — dùng khi hủy liên kết HIS của một hồ sơ. Giữ nguyên ghi chú người dùng tự viết. */
+export function boKhoiHis(note: string | null | undefined): string {
+  const out: string[] = [];
+  let trongKhoi = false;
+  for (const line of (note || "").split("\n")) {
+    const t = line.trim();
+    if (t.startsWith("[HIS]")) { trongKhoi = true; continue; }
+    if (trongKhoi && (t.startsWith("•") || t.startsWith("-") || t === "")) continue;
+    trongKhoi = false;
+    if (t.startsWith("[Mắt 2]") || t.startsWith("[✓ Đã xác nhận khớp HIS]")) continue;
+    out.push(line);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 export function appendHisNote(oldNote: string | null | undefined, newHisDetail: string): string {
@@ -668,6 +693,37 @@ export async function fetchHisCccd(pool: sql.ConnectionPool, maHIS: string): Pro
   }
 }
 
+/** Thông tin hành chính của BN trên HIS theo mã — để người dùng tự đối chiếu "có đúng người không". */
+export async function fetchHisBenhNhan(
+  pool: sql.ConnectionPool,
+  maHIS: string,
+): Promise<{ hoTen: string; namSinh: string | null; cccd: string | null; sdt: string | null } | null> {
+  if (!maHIS) return null;
+  try {
+    const { tableName, cmndCol, sdtCol } = await getQLyCapTheColumns(pool);
+    const ma = maHIS.trim();
+    const res = await pool
+      .request()
+      .input("m1", sql.NVarChar, ma)
+      .input("m2", sql.NVarChar, ma.replace(/\./g, ""))
+      .query(
+        `SELECT TOP 1 Hoten, Namsinh${cmndCol ? `, [${cmndCol}] AS CMND` : ""}${sdtCol ? `, [${sdtCol}] AS SDT` : ""}
+         FROM [${tableName}] WITH (NOLOCK) WHERE Ma IN (@m1, @m2)`,
+      );
+    const r = res.recordset?.[0];
+    if (!r) return null;
+    return {
+      hoTen: String(r.Hoten || "").trim(),
+      namSinh: r.Namsinh != null ? String(r.Namsinh).trim() : null,
+      cccd: cccdDeDien(r.CMND),
+      sdt: String(r.SDT || "").trim() || null,
+    };
+  } catch (e) {
+    console.error("[HIS] đọc thông tin BN theo mã lỗi:", e);
+    return null;
+  }
+}
+
 async function getQLyCapTheColumns(pool: sql.ConnectionPool): Promise<{
   tableName: string;
   cmndCol: string | null;
@@ -792,7 +848,9 @@ export async function checkHISForPatient(
   /** Ngày khám tầm soát — mốc tách ca mổ trước / sau và "chờ mổ" */
   ngayKham?: Date | string | null,
   /** Trạng thái điều trị CSR đang có — không hạ "Đã mổ" xuống "Đã mổ trước đây" */
-  trangThaiDieuTri?: string | null
+  trangThaiDieuTri?: string | null,
+  /** Mã HIS người dùng đã đánh dấu "không phải BN này" (maHisBiChan) — bỏ qua khi chọn ứng viên */
+  maBiChan?: Set<string>
 ): Promise<HISCheckResult> {
   let config: HisConfig;
   try {
@@ -912,8 +970,9 @@ export async function checkHISForPatient(
         bhytLast10 !== candidateBhytLast10
       );
 
+      if (maBiChan?.has(String(r.maHIS || "").trim())) continue; // người dùng đã hủy liên kết nhầm với mã này
       const isNameYearMatch = Boolean(
-        foldName(hoTenClean) === candidateNameFold &&
+        candidateNameFold && tenKhopHis(hoTenClean, r.Hoten) &&
         (namSinhStr === candidateNamSinh || !namSinhStr || !candidateNamSinh)
       );
       const isPhoneMatch = Boolean(sdtFold && foldPhone(r.Dienthoai) === sdtFold);
@@ -1171,6 +1230,7 @@ export async function batchCheckHISForPatients(
         let matchType: "exact" | "partial" = "partial";
         let matchReason = "";
         let matchedByPhone = false;
+        const biChan = maHisBiChan(p.ghiChuMat2);
 
         for (const r of rows) {
           const candidateCccd = foldCccd(r.CMND);
@@ -1190,8 +1250,9 @@ export async function batchCheckHISForPatients(
             bhytLast10 !== candidateBhytLast10
           );
 
+          if (biChan.has(String(r.maHIS || "").trim())) continue; // người dùng đã hủy liên kết nhầm với mã này
           const isNameYearMatch = Boolean(
-            foldName(hoTenClean) === candidateNameFold &&
+            candidateNameFold && tenKhopHis(hoTenClean, r.Hoten) &&
             (namSinhStr === candidateNamSinh || !namSinhStr || !candidateNamSinh)
           );
           // Trùng Họ tên + Năm sinh + SĐT thì vẫn là cùng một người dù CCCD lệch — thường do gõ

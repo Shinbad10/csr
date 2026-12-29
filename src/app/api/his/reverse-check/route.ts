@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions, resolveReadCoSoScope } from "@/lib/auth";
 import { getPrisma } from "@/lib/prisma";
-import { getHISSurgeryList, foldName, foldId, foldCccd, foldPhone } from "@/lib/his";
+import { getHISSurgeryList, foldId, foldCccd, foldPhone, tenKhopHis, maHisBiChan } from "@/lib/his";
 import { csrCtXacNhan } from "@/lib/csr";
 
 import { HOSO_CUA_DOT_CON_HIEU_LUC } from "@/lib/dotKham";
@@ -37,7 +37,9 @@ export async function POST(request: Request) {
     });
 
     const listWithMatches = hisSurgeries.map((his: any) => {
-      const hisName = foldName(his.hoTen);
+      // Bỏ hồ sơ người dùng đã đánh dấu "không phải BN HIS này" (hủy liên kết nhầm)
+      const maHisCa = String(his.maHIS || "").trim();
+      const ungVien = csrPatients.filter((csr) => !maHisBiChan(csr.ghiChuMat2).has(maHisCa));
       const hisYear = String(his.namSinh).trim();
       const hisCccd = foldCccd(his.cccd); // bù số 0 đầu mà HIS/CSR lưu dạng số làm mất
       const hisBhyt = (his.bhyt || "").toUpperCase().trim();
@@ -56,7 +58,10 @@ export async function POST(request: Request) {
 
       // 1. Khớp theo CCCD
       if (hisCccd && hisCccd.length >= 9) {
-        const byCccd = csrPatients.filter((csr) => foldCccd(csr.cccd) === hisCccd);
+        // Hai hồ sơ trùng CCCD (nhập nhầm CCCD của người khác) → ưu tiên hồ sơ trùng cả họ tên
+        const byCccd = ungVien
+          .filter((csr) => foldCccd(csr.cccd) === hisCccd)
+          .sort((a, b) => Number(tenKhopHis(b.hoTen, his.hoTen)) - Number(tenKhopHis(a.hoTen, his.hoTen)));
         if (byCccd.length > 0) {
           matched = byCccd[0];
           matchType = "exact";
@@ -68,7 +73,7 @@ export async function POST(request: Request) {
 
       // 2. Khớp theo mã thẻ BHYT (nếu chưa khớp CCCD)
       if (!matched && (hisBhyt.length >= 10 || hisBhytDigits.length >= 10)) {
-        const byBhyt = csrPatients.filter((csr) => {
+        const byBhyt = ungVien.filter((csr) => {
           const csrBhyt = (csr.bhyt || "").toUpperCase().trim();
           if (!csrBhyt) return false;
           if (csrBhyt === hisBhyt) return true;
@@ -90,9 +95,8 @@ export async function POST(request: Request) {
       // 3. Khớp theo Họ tên + Năm sinh / SĐT (CHỈ khi 1 trong 2 bên khuyết CCCD)
       let cccdConflict: any = null;
       if (!matched) {
-        const byInfo = csrPatients.filter((csr) => {
-          const name = foldName(csr.hoTen);
-          if (name !== hisName) return false;
+        const byInfo = ungVien.filter((csr) => {
+          if (!tenKhopHis(csr.hoTen, his.hoTen)) return false; // có dấu thì phải trùng cả dấu (Thu ≠ Thự)
           if (String(csr.namSinh).trim() === hisYear) return true;
           return !!hisPhone && foldPhone(csr.sdt) === hisPhone;
         });

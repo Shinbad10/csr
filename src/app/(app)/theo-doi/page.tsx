@@ -47,6 +47,7 @@ import Modal from "@/components/layout/Modal";
 import { Badge, Fact, FIELD_LABEL, INPUT_CLS, BTN_SOFT, TONE_SOLID, WorkCard, type Tone } from "@/components/csr/ui";
 import { useHisReconcile, DoiChieuHistoryModal, fmtRelative, type DoiChieuLog } from "@/components/csr/HisReconcile";
 import { PatientHistoryModal } from "@/components/csr/PatientModals";
+import LichSuMoHis from "@/components/csr/LichSuMoHis";
 
 const FOLLOW = ["", "Đang follow-up", "Quá 28 ngày–chuyển CSKH", "Đã chốt", "Ngừng"];
 /** Các trạng thái thuộc luồng mổ (nhóm A). Gồm cả CoChiDinhMo — ca chưa chốt ngày, cần nhắc lịch. */
@@ -503,44 +504,18 @@ export default function TheoDoiPage() {
     setConfirmModal({
       open: true,
       title: "Hủy liên kết HIS bệnh nhân",
-      message: `Bạn có chắc chắn muốn HỦY LIÊN KẾT HIS, XÓA TRẠNG THÁI ĐÃ MỔ / ĐÃ ĐẾN và khôi phục dữ liệu sạch cho bệnh nhân ${sel.hoTen}?`,
+      message: `Mã HIS ${sel.maBNHIS || ""} KHÔNG phải của ${sel.hoTen}? Hủy liên kết sẽ xoá trạng thái Đã đến / Đã mổ do HIS ghi, gỡ ghi chú đối chiếu và chặn không ghép lại mã này ở các lần đối chiếu sau.`,
       confirmText: "Đồng ý hủy liên kết",
       variant: "danger",
       onConfirm: async () => {
         try {
-          const cleanNote = f.ghiChuMat2 && f.ghiChuMat2.includes("[HIS]")
-            ? f.ghiChuMat2.substring(0, f.ghiChuMat2.indexOf("[HIS]")).trim()
-            : f.ghiChuMat2 || "";
-
-          const res = await fetch(`/api/csr/hoso/${sel.id}`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              maBNHIS: null,
-              daDon: false,
-              ngayDenBV: null,
-              ngayMoThucTe: null,
-              soTienThucThu: null,
-              soTienBao: null,
-              trangThaiDieuTri: null,
-              followUpStatus: null,
-              ghiChuMat2: cleanNote,
-            }),
-          });
+          const res = await fetch(`/api/csr/hoso/${sel.id}/huy-lien-ket-his`, { method: "POST" });
+          const j = await res.json().catch(() => ({}));
           if (res.ok) {
-            addToast({ type: "success", message: `Đã hủy liên kết HIS cho bệnh nhân ${sel.hoTen}` });
-            setF({
-              daDon: false,
-              ngayDenBV: "",
-              ngayMoThucTe: "",
-              soTienThucThu: "",
-              trangThaiDieuTri: "",
-              ngayTaiKham: "",
-              ghiChuMat2: cleanNote,
-            });
+            addToast({ type: "success", message: j.message || `Đã hủy liên kết HIS cho bệnh nhân ${sel.hoTen}` });
             await load(sel.id);
           } else {
-            addToast({ type: "error", message: "Không thể hủy liên kết HIS" });
+            addToast({ type: "error", message: j.error || "Không thể hủy liên kết HIS" });
           }
         } catch {
           addToast({ type: "error", message: "Mất kết nối máy chủ" });
@@ -548,6 +523,7 @@ export default function TheoDoiPage() {
       },
     });
   };
+
 
 
   // ── Đối chiếu HIS cả đợt: dùng chung API ghi lịch sử với trang Đợt khám / Tư vấn ──
@@ -1022,6 +998,16 @@ export default function TheoDoiPage() {
                         )}
                       </div>
                     </WorkCard>
+
+                    {sel.maBNHIS && (
+                      <LichSuMoHis
+                        hoSoId={sel.id}
+                        key={`${sel.id}:${sel.maBNHIS}`}
+                        csr={{ hoTen: sel.hoTen, namSinh: sel.namSinh, cccd: sel.cccd }}
+                        onHuyLienKet={isManager ? unlinkHis : undefined}
+                        className={tab === "A" ? "xl:col-span-2 xl:order-last" : ""}
+                      />
+                    )}
 
                     {/* Tiếp nhận & điều trị tại BV (nhóm A) */}
                     {tab === "A" && (

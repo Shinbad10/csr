@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth/next";
 import { authOptions, canAccessCoSo } from "@/lib/auth";
 import { getPrisma } from "@/lib/prisma";
-import { checkHISForPatient, appendHisNote } from "@/lib/his";
+import { checkHISForPatient, appendHisNote, maHisBiChan } from "@/lib/his";
 import { triggerSync } from "@/lib/syncWorker";
 import { broadcastEvent } from "@/lib/events";
 
@@ -34,7 +34,8 @@ export async function POST(request: Request) {
       month || (hoSo.buoiKham?.ngayKham ? new Date(hoSo.buoiKham.ngayKham).toISOString().slice(0, 7) : null),
       hoSo.sdt,
       hoSo.buoiKham?.ngayKham,
-      hoSo.trangThaiDieuTri
+      hoSo.trangThaiDieuTri,
+      maHisBiChan(hoSo.ghiChuMat2)
     );
 
     if (!res.found) {
