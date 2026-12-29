@@ -10,6 +10,7 @@ import { buildFhfWord, fhfFileName } from "@/lib/exportFhfWord";
 import { buildFhfExcel } from "@/lib/exportFhfExcel";
 import { buildFhfBaoCaoExcel, buildFhfBaoCaoWord, fhfBaoCaoFileName } from "@/lib/exportFhfBaoCao";
 import * as XLSX from "xlsx";
+import JSZip from "jszip";
 
 import { DOT_CON_HIEU_LUC, HOSO_CUA_DOT_CON_HIEU_LUC } from "@/lib/dotKham";
 const dateStr = (d?: Date | string | null) => (d ? new Date(d) : new Date()).toISOString().slice(0, 10);
@@ -111,47 +112,73 @@ export async function GET(request: Request) {
       orderBy: [{ buoiKhamId: "asc" }, { stt: "asc" }],
     });
 
-    // Mẫu FHF (The Fred Hollows Foundation): "fhf" = Word theo file mẫu, "fhfExcel" = Excel cùng bố cục.
-    // Một đợt (buoiKhamId) hoặc gộp các đợt của một xã / một địa điểm (buoiKhamIds) thành một danh sách.
-    if (isFhf && buoiKhamIds.length) {
+    // Mẫu FHF (The Fred Hollows Foundation): "fhf" = danh sách Word theo file mẫu, "fhfExcel" = danh sách Excel,
+    // "fhfBaoCao" = báo cáo số liệu (dinhDang=word|excel). Các đợt được chọn gộp thành MỘT xã / địa điểm;
+    // toanBo=1 → mỗi xã / địa điểm (theo gom) một file, nén ZIP.
+    if (isFhf) {
+      const fhfIds = buoiKhamIds.length ? buoiKhamIds : buoiKhamId ? [buoiKhamId] : [];
       const dots = await prisma.buoiKham.findMany({
-        where: { id: { in: buoiKhamIds }, coSoId, ...DOT_CON_HIEU_LUC },
-        select: { xa: true, diaDiem: true, ngayKham: true, ngayKetThuc: true },
+        where: { id: { in: fhfIds }, coSoId, ...DOT_CON_HIEU_LUC },
+        select: { id: true, xa: true, diaDiem: true, ngayKham: true, ngayKetThuc: true },
       });
       if (!dots.length) return NextResponse.json({ error: "Không tìm thấy đợt khám của cơ sở này" }, { status: 404 });
-      const gop = (vals: (string | null | undefined)[]) =>
-        [...new Map(vals.map((v) => (v || "").trim()).filter(Boolean).map((v) => [v.toLowerCase(), v])).values()].join(", ");
-      buoiKhamInfo = {
-        xa: gop(dots.map((d) => d.xa?.replace(/^xã\s+/i, ""))),
-        diaDiem: gop(dots.map((d) => d.diaDiem)),
-        ngayKham: new Date(Math.min(...dots.map((d) => d.ngayKham.getTime()))),
-        ngayKetThuc: new Date(Math.max(...dots.map((d) => (d.ngayKetThuc ?? d.ngayKham).getTime()))),
-      };
+
+      const gomTheo = sp.get("gom") === "diaDiem" ? "diaDiem" : "xa";
+      const laWord = format === "fhf" || (format === "fhfBaoCao" && sp.get("dinhDang") === "word");
       const ngayDot = (r: (typeof rows)[number]) => (r.buoiKham?.ngayKham ? new Date(r.buoiKham.ngayKham).getTime() : 0);
       rows.sort((a, b) => ngayDot(a) - ngayDot(b)); // sort ổn định: trong cùng đợt vẫn theo STT
+      const gop = (vals: (string | null | undefined)[]) =>
+        [...new Map(vals.map((v) => (v || "").trim()).filter(Boolean).map((v) => [v.toLowerCase(), v])).values()].join(", ");
 
-      // Báo cáo số liệu (mẫu của bệnh viện gửi FHF) cho đúng xã / địa điểm đã chọn
-      if (format === "fhfBaoCao") {
-        const inp = {
-          diaDiem: (sp.get("gom") === "diaDiem" ? buoiKhamInfo.diaDiem : buoiKhamInfo.xa) || "",
-          ngay: buoiKhamInfo.ngayKetThuc ?? buoiKhamInfo.ngayKham!,
-          patients: rows,
+      const taoFile = async (ds: typeof dots, hs: typeof rows): Promise<{ ten: string; body: Uint8Array }> => {
+        const dot = {
+          xa: gop(ds.map((d) => d.xa?.replace(/^\s*xã\s+/i, ""))),
+          diaDiem: gop(ds.map((d) => d.diaDiem)),
+          ngayKham: new Date(Math.min(...ds.map((d) => d.ngayKham.getTime()))),
+          ngayKetThuc: new Date(Math.max(...ds.map((d) => (d.ngayKetThuc ?? d.ngayKham).getTime()))),
         };
-        if (sp.get("dinhDang") === "word")
-          return fileResponse(await buildFhfBaoCaoWord(inp), fhfBaoCaoFileName(inp.diaDiem, inp.ngay, "docx"), MIME_DOCX);
-        return fileResponse((await buildFhfBaoCaoExcel(inp)) as unknown as BodyInit, fhfBaoCaoFileName(inp.diaDiem, inp.ngay, "xlsx"));
-      }
-    }
-    if (isFhf && buoiKhamInfo?.ngayKham) {
-      const dot = {
-        xa: buoiKhamInfo.xa ?? "",
-        diaDiem: buoiKhamInfo.diaDiem ?? "",
-        ngayKham: buoiKhamInfo.ngayKham,
-        ngayKetThuc: buoiKhamInfo.ngayKetThuc,
+        if (format === "fhfBaoCao") {
+          const inp = { diaDiem: (gomTheo === "diaDiem" ? dot.diaDiem : dot.xa) || "", ngay: dot.ngayKetThuc, patients: hs };
+          return laWord
+            ? { ten: fhfBaoCaoFileName(inp.diaDiem, inp.ngay, "docx"), body: await buildFhfBaoCaoWord(inp) }
+            : { ten: fhfBaoCaoFileName(inp.diaDiem, inp.ngay, "xlsx"), body: (await buildFhfBaoCaoExcel(inp)) as unknown as Uint8Array };
+        }
+        return laWord
+          ? { ten: fhfFileName(dot), body: await buildFhfWord(hs, dot) }
+          : { ten: fhfFileName(dot, "xlsx"), body: (await buildFhfExcel(hs, dot)) as unknown as Uint8Array };
       };
-      if (format === "fhfExcel")
-        return fileResponse((await buildFhfExcel(rows, dot)) as unknown as BodyInit, fhfFileName(dot, "xlsx"));
-      return fileResponse(await buildFhfWord(rows, dot), fhfFileName(dot), MIME_DOCX);
+
+      if (sp.get("toanBo") === "1") {
+        const khoaNhom = (d: (typeof dots)[number]) =>
+          (gomTheo === "xa" ? (d.xa || "").replace(/^\s*xã\s+/i, "") : d.diaDiem || "").trim().toLowerCase().normalize("NFC");
+        const nhom = new Map<string, typeof dots>();
+        for (const d of dots) {
+          const k = khoaNhom(d);
+          if (k) nhom.set(k, [...(nhom.get(k) ?? []), d]);
+        }
+        const zip = new JSZip();
+        const daCo = new Set<string>();
+        for (const ds of nhom.values()) {
+          const ids = new Set(ds.map((d) => d.id));
+          const hs = rows.filter((r) => r.buoiKhamId && ids.has(r.buoiKhamId));
+          if (!hs.length) continue;
+          const f = await taoFile(ds, hs);
+          let ten = f.ten;
+          for (let n = 2; daCo.has(ten.toLowerCase()); n++) ten = f.ten.replace(/(\.\w+)$/, ` (${n})$1`);
+          daCo.add(ten.toLowerCase());
+          zip.file(ten, f.body);
+        }
+        if (!daCo.size) return NextResponse.json({ error: "Không có hồ sơ nào để xuất" }, { status: 404 });
+        const dmy = (d: Date) => d.toISOString().slice(0, 10).split("-").reverse().join("-");
+        const tu = new Date(Math.min(...dots.map((d) => d.ngayKham.getTime())));
+        const den = new Date(Math.max(...dots.map((d) => (d.ngayKetThuc ?? d.ngayKham).getTime())));
+        const tenZip = `${format === "fhfBaoCao" ? "Bao cao so lieu FHF" : "Danh sach FHF"} ${dmy(tu)} den ${dmy(den)}.zip`;
+        const buf = await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" });
+        return fileResponse(buf as unknown as BodyInit, tenZip, "application/zip");
+      }
+
+      const f = await taoFile(dots, rows);
+      return fileResponse(f.body as unknown as BodyInit, f.ten, laWord ? MIME_DOCX : MIME_XLSX);
     }
 
     if (format === "rutGon" || format === "tiepNhan") {

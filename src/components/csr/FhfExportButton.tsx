@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BarChart3, Building2, Check, ChevronDown, FileSpreadsheet, FileText, Loader2, MapPin, Search } from "lucide-react";
+import { BarChart3, Building2, Check, ChevronDown, FileArchive, FileSpreadsheet, FileText, Loader2, MapPin, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/providers/ToastProvider";
 
@@ -20,6 +20,8 @@ export interface FhfDot {
 }
 
 type DinhDang = "excel" | "word";
+/** Khoá của lựa chọn "Tất cả" — xuất mỗi xã / địa điểm một file, nén ZIP */
+const TAT_CA = "__tat_ca__";
 type Gom = "xa" | "diaDiem";
 
 const boXa = (v?: string | null) => (v || "").trim().replace(/^xã\s+/i, "");
@@ -124,22 +126,32 @@ export default function FhfExportButton({ dots, rangeText }: { dots: FhfDot[]; r
     return q ? nhom.filter((g) => boDau(g.ten).includes(q)) : nhom;
   }, [nhom, tim]);
 
-  const dangChon = nhom.find((g) => g.key === chon) ?? null;
   const tenGom = gom === "xa" ? "xã" : "địa điểm";
+  const laTatCa = chon === TAT_CA;
+  const dangChon = laTatCa
+    ? nhom.length
+      ? { key: TAT_CA, ten: `Tất cả ${nhom.length} ${tenGom}`, label: `tất cả ${nhom.length} ${tenGom}`, ids: nhom.flatMap((g) => g.ids), bn: nhom.reduce((a, g) => a + g.bn, 0) }
+      : null
+    : nhom.find((g) => g.key === chon) ?? null;
+  /** Tham số chung: các đợt đã chọn (+ toanBo khi chọn Tất cả) */
+  const thamSo = (extra: Record<string, string>) => {
+    const qs = new URLSearchParams({ ...extra, gom, buoiKhamIds: dangChon!.ids.join(",") });
+    if (laTatCa) qs.set("toanBo", "1");
+    return qs;
+  };
 
   const xuatDanhSach = async () => {
     if (!dangChon || busy) return;
     setBusy("ds");
     try {
-      const ext = dinhDang === "excel" ? "xlsx" : "docx";
-      await taiFile(
-        new URLSearchParams({ format: dinhDang === "excel" ? "fhfExcel" : "fhf", buoiKhamIds: dangChon.ids.join(",") }),
-        `Mau_FHF_${dangChon.label.replace(/\s+/g, "_")}.${ext}`,
-      );
+      const ext = laTatCa ? "zip" : dinhDang === "excel" ? "xlsx" : "docx";
+      await taiFile(thamSo({ format: dinhDang === "excel" ? "fhfExcel" : "fhf" }), `Mau_FHF_${dangChon.label.replace(/\s+/g, "_")}.${ext}`);
       addToast({
         type: "success",
         title: dinhDang === "excel" ? "Xuất Excel thành công" : "Xuất Word thành công",
-        message: `Mẫu FHF ${dangChon.label} — ${dangChon.ids.length} đợt, ${dangChon.bn} bệnh nhân`,
+        message: laTatCa
+          ? `Danh sách FHF ${dangChon.label} — mỗi ${tenGom} một file, nén ZIP`
+          : `Mẫu FHF ${dangChon.label} — ${dangChon.ids.length} đợt, ${dangChon.bn} bệnh nhân`,
       });
       setOpen(false);
     } catch (e) {
@@ -154,10 +166,16 @@ export default function FhfExportButton({ dots, rangeText }: { dots: FhfDot[]; r
     setBusy("bc");
     try {
       await taiFile(
-        new URLSearchParams({ format: "fhfBaoCao", gom, dinhDang, buoiKhamIds: dangChon.ids.join(",") }),
-        `Bao_cao_so_lieu_${dangChon.ten.replace(/\s+/g, "_")}.${dinhDang === "excel" ? "xlsx" : "docx"}`,
+        thamSo({ format: "fhfBaoCao", dinhDang }),
+        `Bao_cao_so_lieu_${dangChon.ten.replace(/\s+/g, "_")}.${laTatCa ? "zip" : dinhDang === "excel" ? "xlsx" : "docx"}`,
       );
-      addToast({ type: "success", title: "Đã xuất báo cáo số liệu", message: `${dangChon.label} — ${dangChon.bn} bệnh nhân (${dinhDang === "excel" ? "Excel" : "Word"})` });
+      addToast({
+        type: "success",
+        title: "Đã xuất báo cáo số liệu",
+        message: laTatCa
+          ? `Báo cáo ${dangChon.label} — mỗi ${tenGom} một file (${dinhDang === "excel" ? "Excel" : "Word"}), nén ZIP`
+          : `${dangChon.label} — ${dangChon.bn} bệnh nhân (${dinhDang === "excel" ? "Excel" : "Word"})`,
+      });
       setOpen(false);
     } catch (e) {
       addToast({ type: "error", title: "Lỗi xuất báo cáo", message: e instanceof Error ? e.message : "Có lỗi xảy ra" });
@@ -228,6 +246,25 @@ export default function FhfExportButton({ dots, rangeText }: { dots: FhfDot[]; r
                     </div>
                   )}
                   <div role="listbox" aria-labelledby="fhf-chon-nhan" className="max-h-[236px] overflow-y-auto overscroll-contain p-1">
+                    {nhom.length > 1 && !tim.trim() && (
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={laTatCa}
+                        onClick={() => setChon(TAT_CA)}
+                        className={cn(
+                          "w-full flex items-center gap-2 h-9 px-2.5 mb-1 rounded-[6px] text-left transition-colors cursor-pointer border-b border-[var(--line-soft)]",
+                          laTatCa ? "bg-[var(--navy)] text-white border-transparent" : "text-[var(--navy)] hover:bg-[var(--navy-50)]",
+                        )}
+                      >
+                        <FileArchive className="w-4 h-4 shrink-0" aria-hidden="true" />
+                        <span className="flex-1 min-w-0 truncate text-[13px] font-semibold">Tất cả {nhom.length} {tenGom}</span>
+                        <span className={cn("shrink-0 text-[12.5px] tabular-nums", laTatCa ? "text-white" : "text-[var(--ink-soft)]")}>
+                          {nhom.reduce((a, g) => a + g.bn, 0)} BN
+                        </span>
+                        <Check className={cn("w-4 h-4 shrink-0", laTatCa ? "opacity-100" : "opacity-0")} aria-hidden="true" />
+                      </button>
+                    )}
                     {hienThi.map((g) => {
                       const on = g.key === chon;
                       return (
@@ -268,7 +305,11 @@ export default function FhfExportButton({ dots, rangeText }: { dots: FhfDot[]; r
             {dangChon ? (
               <div className="space-y-2">
                 <div className="text-[12px] text-[var(--ink-soft)] truncate">
-                  Đã chọn <b className="text-[var(--ink)]">{dangChon.label}</b> · {dangChon.ids.length} đợt · {dangChon.bn} BN
+                  {laTatCa ? (
+                    <>Mỗi {tenGom} một file, nén <b className="text-[var(--ink)]">ZIP</b> · {dangChon.ids.length} đợt · {dangChon.bn} BN</>
+                  ) : (
+                    <>Đã chọn <b className="text-[var(--ink)]">{dangChon.label}</b> · {dangChon.ids.length} đợt · {dangChon.bn} BN</>
+                  )}
                 </div>
                 <div className="grid grid-cols-2 gap-2">
                   <button
